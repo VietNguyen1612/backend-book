@@ -181,7 +181,7 @@ $ ss -ant state time-wait | wc -l
 28734
 ```
 
-**How to read this output:** Nearly 29,000 sockets stuck in TIME_WAIT. Each one pins the local (IP, port) tuple for ~60 seconds, and with only ~28,000 usable ephemeral ports per destination, you are on the edge of running out — at which point *new outbound* connections fail with "cannot assign requested address" even though CPU and memory are idle. This is the classic failure mode of a service that opens a fresh connection per request to an upstream (database, internal API) instead of pooling. The real fix is connection pooling and keep-alive; `tcp_tw_reuse` is a mitigation that lets the kernel safely reuse TIME_WAIT sockets for new *outgoing* connections, but it does not help inbound TIME_WAIT.
+Nearly 29,000 sockets stuck in TIME_WAIT. Each one pins the local (IP, port) tuple for ~60 seconds, and with only ~28,000 usable ephemeral ports per destination, you are on the edge of running out — at which point *new outbound* connections fail with "cannot assign requested address" even though CPU and memory are idle. This is the classic failure mode of a service that opens a fresh connection per request to an upstream (database, internal API) instead of pooling. The real fix is connection pooling and keep-alive; `tcp_tw_reuse` is a mitigation that lets the kernel safely reuse TIME_WAIT sockets for new *outgoing* connections, but it does not help inbound TIME_WAIT.
 
 **Keep-alive** sends periodic probes to detect dead connections:
 
@@ -221,7 +221,7 @@ $ sysctl net.ipv4.tcp_rmem
 net.ipv4.tcp_rmem = 4096	131072	6291456
 ```
 
-**How to read this output:** The kernel auto-tunes each connection's receive buffer between `min` and `max`, starting near `default`. The default `max` of ~6 MB here is fine for typical RTTs, but for the 1 Gbps / 50ms link above (BDP = 6.25 MB) it is right at the edge — bump `max` to 16 MB so the buffer can grow large enough to keep the pipe full. If `max` is below the BDP, throughput stalls no matter how fast the link is, because the sender runs out of in-flight window and waits for ACKs.
+The kernel auto-tunes each connection's receive buffer between `min` and `max`, starting near `default`. The default `max` of ~6 MB here is fine for typical RTTs, but for the 1 Gbps / 50ms link above (BDP = 6.25 MB) it is right at the edge — bump `max` to 16 MB so the buffer can grow large enough to keep the pipe full. If `max` is below the BDP, throughput stalls no matter how fast the link is, because the sender runs out of in-flight window and waits for ACKs.
 
 > **Common pitfall:** These `sysctl -w` changes are lost on reboot. Persist them in `/etc/sysctl.conf` (or a file in `/etc/sysctl.d/`) and apply with `sysctl -p`.
 
@@ -601,7 +601,7 @@ Key is saved at:         /etc/letsencrypt/live/example.com/privkey.pem
 This certificate expires on 2026-09-02.
 ```
 
-**How to read this output:** Note `fullchain.pem` — point your server at this, not `cert.pem`, because it bundles the leaf *plus* the intermediate(s). Serving only the leaf is the single most common cause of "certificate verify failed" errors from clients that don't happen to cache the intermediate. The 90-day expiry is deliberate: Let's Encrypt certs are short-lived to force automation, so the `certbot renew` timer (which renews when ~30 days remain) is not optional — a forgotten renewal is a self-inflicted outage. The `--deploy-hook` only fires when a renewal actually happens, so reloading nginx there is safe to run on every timer tick.
+Note `fullchain.pem` — point your server at this, not `cert.pem`, because it bundles the leaf *plus* the intermediate(s). Serving only the leaf is the single most common cause of "certificate verify failed" errors from clients that don't happen to cache the intermediate. The 90-day expiry is deliberate: Let's Encrypt certs are short-lived to force automation, so the `certbot renew` timer (which renews when ~30 days remain) is not optional — a forgotten renewal is a self-inflicted outage. The `--deploy-hook` only fires when a renewal actually happens, so reloading nginx there is safe to run on every timer tick.
 
 ### SNI (Server Name Indication)
 
@@ -674,7 +674,7 @@ The `-w` timing template is the highest-value trick here. It prints a cumulative
   Total:      0.245013s
 ```
 
-**How to read this output:** Each value is the *cumulative* time from the start of the request, so you read the gaps between them, not the absolute numbers. DNS took 4ms; the TCP connect added ~34ms (`Connect - DNS`), the TLS handshake added ~82ms (`TLS - Connect`), and the server then took ~122ms to produce the first byte (`TTFB - TLS`). In a real incident this instantly tells you *where* the latency lives: a large `TLS - Connect` gap means a slow handshake (missing OCSP stapling, far-away server), while a large `TTFB - TLS` gap means the application itself is slow. The tiny gap between `TTFB` and `Total` here means the response body downloaded almost instantly. This is the first command to run when someone reports "the API feels slow."
+Each value is the *cumulative* time from the start of the request, so you read the gaps between them, not the absolute numbers. DNS took 4ms; the TCP connect added ~34ms (`Connect - DNS`), the TLS handshake added ~82ms (`TLS - Connect`), and the server then took ~122ms to produce the first byte (`TTFB - TLS`). In a real incident this instantly tells you *where* the latency lives: a large `TLS - Connect` gap means a slow handshake (missing OCSP stapling, far-away server), while a large `TTFB - TLS` gap means the application itself is slow. The tiny gap between `TTFB` and `Total` here means the response body downloaded almost instantly. This is the first command to run when someone reports "the API feels slow."
 
 ### traceroute / mtr
 
@@ -749,7 +749,7 @@ api.example.com.	276	IN	A	93.184.216.34
 ;; SERVER: 8.8.8.8#53(8.8.8.8)
 ```
 
-**How to read this output:** The number `276` is the remaining TTL in seconds — it counts *down* on repeated queries as the resolver's cache ages, which is how you confirm a record is being served from cache versus fetched fresh. The `ANSWER SECTION` shows the resolved record type and value, and `SERVER` confirms which resolver answered. When planning a migration, watch that TTL drop toward your lowered value before you cut over; when debugging a stale record, compare the TTL across `dig @8.8.8.8` and `dig @1.1.1.1` to see if one resolver is still caching the old answer. `dig +trace` is the tool of choice when resolution fails entirely — it walks the delegation from the root down so you can see exactly which nameserver returns the wrong (or no) answer.
+The number `276` is the remaining TTL in seconds — it counts *down* on repeated queries as the resolver's cache ages, which is how you confirm a record is being served from cache versus fetched fresh. The `ANSWER SECTION` shows the resolved record type and value, and `SERVER` confirms which resolver answered. When planning a migration, watch that TTL drop toward your lowered value before you cut over; when debugging a stale record, compare the TTL across `dig @8.8.8.8` and `dig @1.1.1.1` to see if one resolver is still caching the old answer. `dig +trace` is the tool of choice when resolution fails entirely — it walks the delegation from the root down so you can see exactly which nameserver returns the wrong (or no) answer.
 
 ### MTU and Fragmentation
 
@@ -774,7 +774,7 @@ ping: local error: message too long, mtu=1492
 3 packets transmitted, 0 received, 100% packet loss
 ```
 
-**How to read this output:** The clue is `mtu=1492` — a classic PPPoE/tunnel link that steals 8 bytes from the usual 1500. A 1472-byte payload (+28 bytes of headers = 1500) cannot pass, so the packet is dropped rather than fragmented. The reason this matters: when ICMP "Fragmentation Needed" messages are firewalled (extremely common), this happens *silently* in real traffic — a TLS ClientHello or a large POST body hangs forever while small requests and pings succeed. That asymmetry ("curl to /health works but real requests stall") is the signature of an MTU black hole. The fix is to lower the path MTU or enable MSS clamping on the gateway.
+The clue is `mtu=1492` — a classic PPPoE/tunnel link that steals 8 bytes from the usual 1500. A 1472-byte payload (+28 bytes of headers = 1500) cannot pass, so the packet is dropped rather than fragmented. The reason this matters: when ICMP "Fragmentation Needed" messages are firewalled (extremely common), this happens *silently* in real traffic — a TLS ClientHello or a large POST body hangs forever while small requests and pings succeed. That asymmetry ("curl to /health works but real requests stall") is the signature of an MTU black hole. The fix is to lower the path MTU or enable MSS clamping on the gateway.
 
 > **Common pitfall:** The exact byte arithmetic differs by OS. The `-s` size is the ICMP *payload*; macOS/BSD `ping` also needs `-D` instead of `-M do`, and on Windows the flag is `ping -f -l 1472`.
 
@@ -789,5 +789,7 @@ In real deployments you live behind intermediaries: a reverse proxy fronts your 
 The next section uses the algorithms from earlier in this chapter to solve interview problems, including how to track peak latency as requests enter and leave a window.
 
 *Last reviewed: 2026-12-17*
+
+[← 1.3 Operating Systems](operating-systems.md)
 
 **Next:** [1.5 Algorithmic Problem-Solving Patterns](algorithmic-problem-solving-patterns.md)

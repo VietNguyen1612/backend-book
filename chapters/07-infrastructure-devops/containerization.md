@@ -46,6 +46,10 @@ COPY . .
 # ============================================================
 FROM python:3.12-slim AS runtime
 
+# Runtime library for an extension linked against libpq.
+RUN apt-get update && apt-get install -y --no-install-recommends libpq5 && \
+    rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 # Create a non-root user for security (see Security section below).
@@ -66,7 +70,7 @@ EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 ```
 
-The resulting runtime image contains no compiler, no gcc, no build headers -- only the Python runtime and your installed packages.
+The compiler and headers stay in the builder. Shared libraries such as libpq may still be required at runtime. Smoke-test the final image with `docker run --rm myapp:multi-stage python -c "import app.main"` using the required test configuration.
 
 The size difference is the whole point. After building both a naive single-stage image and the multi-stage one above, `docker images` shows something like (exact sizes vary by base image version and dependency set):
 
@@ -77,7 +81,7 @@ myapp           single-stage     a1b2c3d4e5f6   1.18GB
 myapp           multi-stage      f6e5d4c3b2a1   214MB
 ```
 
-**How to read this output:** The single-stage image carries `gcc`, `libpq-dev`, apt caches, and build headers that are only needed at build time -- roughly a gigabyte of dead weight that ships to every node, slows every `docker pull`, and widens the attack surface. The multi-stage image discarded all of it by copying only `/install` into a fresh runtime base. In an interview, "how do you shrink a Docker image?" is answered first with multi-stage builds; in production, smaller images mean faster autoscaling and rollouts because nodes pull layers in seconds, not minutes.
+Measure your own images. Savings depend on the base, packages and build artifacts.
 
 ### Layer Caching
 
@@ -120,7 +124,7 @@ $ docker build -t myapp .
  => => naming to docker.io/library/myapp:latest
 ```
 
-**How to read this output:** The `CACHED` prefix means Docker reused a previously built layer instead of re-running the instruction. The `pip install` step -- usually the slowest part of the build -- is skipped entirely because `requirements.txt` was unchanged, turning a multi-minute rebuild into a few seconds. If you had used the BAD ordering (`COPY . .` before `pip install`), editing a single source file would invalidate the copy layer and force a full reinstall every time -- the difference between a 5-second and a 5-minute CI build.
+The `CACHED` prefix means Docker reused a previously built layer instead of re-running the instruction. The `pip install` step -- usually the slowest part of the build -- is skipped entirely because `requirements.txt` was unchanged, turning a multi-minute rebuild into a few seconds. If you had used the BAD ordering (`COPY . .` before `pip install`), editing a single source file would invalidate the copy layer and force a full reinstall every time -- the difference between a 5-second and a 5-minute CI build.
 
 > **Common pitfall:** Layer caching is invalidated by *content*, not just by named files. `COPY . .` is invalidated by any change in the build context, including files you do not care about -- which is exactly why a tight `.dockerignore` (next section) is part of cache hygiene, not just security.
 
@@ -205,7 +209,7 @@ CONTAINER ID   IMAGE       STATUS                            PORTS
 9f3a1c0b2d4e   myapp       Up 2 minutes (healthy)            0.0.0.0:8000->8000/tcp
 ```
 
-**How to read this output:** The `(healthy)` annotation appears only because a `HEALTHCHECK` is defined; without one the status would just read `Up 2 minutes` and Docker would have no opinion about whether your app actually works. During the `--start-period` window it shows `(health: starting)`, and after `--retries` consecutive failures it flips to `(unhealthy)`. This matters because tools downstream -- Compose's `depends_on: condition: service_healthy`, Swarm's restart logic -- key off exactly this state, so a missing or naive health check (e.g. one that only checks the port is open, not that the app can serve a request) silently defeats your self-healing.
+The `(healthy)` annotation appears only because a `HEALTHCHECK` is defined; without one the status would just read `Up 2 minutes` and Docker would have no opinion about whether your app actually works. During the `--start-period` window it shows `(health: starting)`, and after `--retries` consecutive failures it flips to `(unhealthy)`. This matters because tools downstream -- Compose's `depends_on: condition: service_healthy`, Swarm's restart logic -- key off exactly this state, so a missing or naive health check (e.g. one that only checks the port is open, not that the app can serve a request) silently defeats your self-healing.
 
 In Kubernetes, you do not use Docker's `HEALTHCHECK`. Instead, you use Kubernetes-native probes (`livenessProbe`, `readinessProbe`, `startupProbe`), which offer more flexible configuration and integrate with the Kubernetes service mesh and scheduling system. See the Kubernetes Probes section below.
 
@@ -364,7 +368,7 @@ The following checks were performed on each of these signatures:
   - The signatures were verified against the specified public key
 ```
 
-**How to read this output:** `cosign sign` operates on the image **digest** (`@sha256:...`), not the tag, because the digest is the only truly immutable identifier — signing a tag would be meaningless since tags can move. The `verify` step is what you wire into an admission controller (e.g., Kyverno or Sigstore's policy-controller): a cluster configured to reject unsigned images will block a deploy if `verify` fails, which is how you stop a compromised registry from injecting a malicious image into production. In an interview, the point is that scanning answers "does this image have known CVEs?" while signing answers the orthogonal question "did this image actually come from us, unmodified?"
+`cosign sign` operates on the image **digest** (`@sha256:...`), not the tag, because the digest is the only truly immutable identifier — signing a tag would be meaningless since tags can move. The `verify` step is what you wire into an admission controller (e.g., Kyverno or Sigstore's policy-controller): a cluster configured to reject unsigned images will block a deploy if `verify` fails, which is how you stop a compromised registry from injecting a malicious image into production.
 
 ### Container Runtime & OCI
 
@@ -415,7 +419,7 @@ Waiting for deployment "myapp" rollout to finish: 1 old replicas are pending ter
 deployment "myapp" successfully rolled out
 ```
 
-**How to read this output:** Each line marks a step in the surge-and-drain dance: a new Pod is created (surge), it must pass its readiness probe before any old Pod is terminated, and only then does an old Pod drain. Because `maxUnavailable: 0`, capacity never drops below the desired 3 -- there is no availability dip during the deploy, which is exactly the guarantee an interviewer wants you to articulate. The critical dependency is the readiness probe: if it is missing or always returns 200, Kubernetes happily routes traffic to Pods that are not actually ready, and a "successful" rollout can take down production despite the green output above.
+Each line marks a step in the surge-and-drain dance: a new Pod is created (surge), it must pass its readiness probe before any old Pod is terminated, and only then does an old Pod drain. Because `maxUnavailable: 0`, capacity never drops below the desired 3 -- there is no availability dip during the deploy, which is exactly the guarantee an interviewer wants you to articulate. The critical dependency is the readiness probe: if it is missing or always returns 200, Kubernetes happily routes traffic to Pods that are not actually ready, and a "successful" rollout can take down production despite the green output above.
 
 ```yaml
 # deployment.yaml
@@ -642,7 +646,7 @@ $ echo c3VwZXItc2VjcmV0LWFwaS1rZXk= | base64 -d
 super-secret-api-key
 ```
 
-**How to read this output:** Anyone with `get secret` RBAC permission, or read access to an etcd backup, can decode these values in one command -- there is no key, no password, nothing to crack. This is the single most common Kubernetes security misconception in interviews: candidates assume Secrets are encrypted because they look opaque. They are not, unless you explicitly enable encryption at rest on etcd or front them with an external secrets manager. Treat a Kubernetes Secret as "kept out of the image and out of the pod spec," not as "cryptographically protected."
+Anyone with `get secret` RBAC permission, or read access to an etcd backup, can decode these values in one command -- there is no key, no password, nothing to crack. This is the single most common Kubernetes security misconception in interviews: candidates assume Secrets are encrypted because they look opaque. They are not, unless you explicitly enable encryption at rest on etcd or front them with an external secrets manager. Treat a Kubernetes Secret as "kept out of the image and out of the pod spec," not as "cryptographically protected."
 
 ### Resource Management
 
@@ -673,7 +677,7 @@ $ kubectl describe pod myapp-7d9f8c-xk2lp -n production
     Restart Count:  4
 ```
 
-**How to read this output:** `Reason: OOMKilled` with `Exit Code: 137` (128 + signal 9, SIGKILL) means the kernel's OOM killer terminated the process for exceeding the memory `limit` -- not a bug in your code per se, but a hard ceiling you set. A climbing `Restart Count` paired with OOMKilled is the textbook fingerprint of a memory leak or an undersized limit; this is one of the most common "the pod keeps restarting, why?" debugging questions in interviews and on-call. CPU pressure looks different -- there is no kill, the container is just throttled and gets slow -- which is why you almost always set a memory limit but often leave CPU limits off to avoid needless throttling.
+`Reason: OOMKilled` with `Exit Code: 137` (128 + signal 9, SIGKILL) means the kernel's OOM killer terminated the process for exceeding the memory `limit` -- not a bug in your code per se, but a hard ceiling you set. A climbing `Restart Count` paired with OOMKilled is the textbook fingerprint of a memory leak or an undersized limit; this is one of the most common "the pod keeps restarting, why?" debugging questions in interviews and on-call. CPU pressure looks different -- there is no kill, the container is just throttled and gets slow -- which is why you almost always set a memory limit but often leave CPU limits off to avoid needless throttling.
 
 > **Key Takeaway:** Requests drive scheduling (where a Pod can fit), limits drive enforcement (when a Pod is throttled or killed). Always set memory requests and limits to protect Nodes from leaks; set CPU requests for fair scheduling but be cautious with CPU limits, since they throttle rather than kill. The QoS class that results determines who gets evicted first when a Node runs out of resources.
 
@@ -733,7 +737,7 @@ NAME        REFERENCE          TARGETS                MINPODS   MAXPODS   REPLIC
 myapp-hpa   Deployment/myapp   cpu: 84%/70%, ...      3         20        7
 ```
 
-**How to read this output:** The `TARGETS` column reads `current/target`: CPU is at 84% against a 70% target, so the HPA has scaled `REPLICAS` up to 7 to drive utilization back down. When load subsides the figure will fall below 70%, but scale-down waits out the 300-second stabilization window from the manifest before removing Pods -- this asymmetry (scale up fast, scale down slow) is deliberate and prevents thrashing during spiky traffic. A frequent gotcha surfaces here: if `TARGETS` shows `<unknown>`, the metrics-server is not installed or the Pods have no CPU `requests`, and the HPA cannot compute a percentage at all -- autoscaling silently does nothing.
+The `TARGETS` column reads `current/target`: CPU is at 84% against a 70% target, so the HPA has scaled `REPLICAS` up to 7 to drive utilization back down. When load subsides the figure will fall below 70%, but scale-down waits out the 300-second stabilization window from the manifest before removing Pods -- this asymmetry (scale up fast, scale down slow) is deliberate and prevents thrashing during spiky traffic. A frequent gotcha surfaces here: if `TARGETS` shows `<unknown>`, the metrics-server is not installed or the Pods have no CPU `requests`, and the HPA cannot compute a percentage at all -- autoscaling silently does nothing.
 
 For event-driven workloads (scaling based on Kafka lag, SQS queue depth, cron schedules), KEDA (Kubernetes Event-Driven Autoscaling) extends the HPA with a rich set of scalers and can even scale to zero replicas.
 
@@ -881,7 +885,7 @@ error when evicting pods/"myapp-7d9f8c-xk2lp" -n "production" (will retry after 
 Cannot evict pod as it would violate the pod's disruption budget.
 ```
 
-**How to read this output:** The Node was `cordoned` (marked unschedulable) immediately, but the eviction is *blocked* because evicting that Pod would drop availability below the PDB's `minAvailable: 2`. The drain doesn't fail — it retries, waiting for a replacement Pod to come up elsewhere first, which is exactly the point: the PDB turns a node upgrade from "rip Pods out and hope" into a controlled, zero-dip rotation. The classic gotcha is a PDB with `minAvailable` equal to the replica count (e.g., `minAvailable: 3` on a 3-replica Deployment): nothing can ever be evicted, and node drains hang forever.
+The Node was `cordoned` (marked unschedulable) immediately, but the eviction is *blocked* because evicting that Pod would drop availability below the PDB's `minAvailable: 2`. The drain doesn't fail — it retries, waiting for a replacement Pod to come up elsewhere first, which is exactly the point: the PDB turns a node upgrade from "rip Pods out and hope" into a controlled, zero-dip rotation. The classic gotcha is a PDB with `minAvailable` equal to the replica count (e.g., `minAvailable: 3` on a 3-replica Deployment): nothing can ever be evicted, and node drains hang forever.
 
 ### Storage: PersistentVolumes, PVCs, and StorageClasses
 
@@ -945,7 +949,7 @@ Events:
   Normal   TriggeredScaleUp  5s   cluster-autoscaler  pod triggered scale-up: [{eks-spot 4->5}]
 ```
 
-**How to read this output:** The `Pending` Pod with `FailedScheduling: Insufficient cpu` is the trigger — there is genuinely no room on the existing 4 Nodes. The Cluster Autoscaler watches for exactly these unschedulable Pods and emits `TriggeredScaleUp`, growing the `eks-spot` node group from 4 to 5. The Pod stays `Pending` for the minute or two it takes the new Node to boot and join, which is the latency interviewers probe for: HPA reacts in seconds, but if no Node has capacity you also pay the Node-provisioning delay, so latency-sensitive services keep some headroom (or over-provision with low-priority "balloon" Pods) rather than scaling Nodes on the critical path.
+The `Pending` Pod with `FailedScheduling: Insufficient cpu` is the trigger — there is genuinely no room on the existing 4 Nodes. The Cluster Autoscaler watches for exactly these unschedulable Pods and emits `TriggeredScaleUp`, growing the `eks-spot` node group from 4 to 5. The Pod stays `Pending` for the minute or two it takes the new Node to boot and join, which is the latency interviewers probe for: HPA reacts in seconds, but if no Node has capacity you also pay the Node-provisioning delay, so latency-sensitive services keep some headroom (or over-provision with low-priority "balloon" Pods) rather than scaling Nodes on the critical path.
 
 ### Helm, Kustomize, and Operators
 
@@ -995,7 +999,7 @@ GROUP  KIND        NAMESPACE   NAME   STATUS     HEALTH
 apps   Deployment  production  myapp  OutOfSync  Healthy
 ```
 
-**How to read this output:** `Sync Status: OutOfSync` means the live cluster no longer matches the manifests at commit `a1b2c3d` on `main` — either someone changed the cluster by hand, or a new commit hasn't been applied yet. With auto-sync enabled, Argo CD will reconcile back to Git within minutes; with manual sync, an engineer reviews the diff and clicks sync. The separation of `Sync Status` (does the cluster match Git?) from `Health Status` (are the Pods actually healthy?) is the key mental model: a deploy can be perfectly *synced* yet *Degraded* if the new image crash-loops, which is precisely the state GitOps surfaces so you can `git revert` to the last known-good commit.
+`Sync Status: OutOfSync` means the live cluster no longer matches the manifests at commit `a1b2c3d` on `main` — either someone changed the cluster by hand, or a new commit hasn't been applied yet. With auto-sync enabled, Argo CD will reconcile back to Git within minutes; with manual sync, an engineer reviews the diff and clicks sync. The separation of `Sync Status` (does the cluster match Git?) from `Health Status` (are the Pods actually healthy?) is the key mental model: a deploy can be perfectly *synced* yet *Degraded* if the new image crash-loops, which is precisely the state GitOps surfaces so you can `git revert` to the last known-good commit.
 
 > **Key Takeaway:** Beyond the core objects, production Kubernetes is about controlling placement and disruption (affinity, taints, topology spread, PDBs), durable state (PV/PVC/StorageClass with dynamic provisioning), multi-dimensional autoscaling (HPA for Pods, VPA for requests, Cluster Autoscaler/Karpenter for Nodes, KEDA for events), and managing manifests at scale (Helm/Kustomize, Operators for stateful lifecycles, GitOps for Git-as-source-of-truth reconciliation).
 
@@ -1016,5 +1020,7 @@ Kubernetes extends the same ideas across a fleet by reconciling declared state. 
 What this section deliberately left open is how images get built, tested, and promoted into the cluster in the first place -- the pipeline itself -- which is the subject of 7.2 CI/CD & Deployment.
 
 *Last reviewed: 2026-06-08*
+
+[← 6.5 Caching & CDN Deep-Dive](../06-system-design/caching-and-cdn.md)
 
 **Next:** [7.2 CI/CD & Deployment](cicd-and-deployment.md)

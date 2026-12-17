@@ -79,7 +79,7 @@ port        5432
 username    db_user
 ```
 
-**How to read this output:** the KV v2 engine wraps every secret in versioned metadata, which is why the path you read is `secret/data/myapp/...` even though you wrote to `secret/myapp/...` -- the `data/` segment is injected automatically and trips up most newcomers. The `version` field means you can roll back to a prior value, and `destroyed: false` means a soft-deleted secret is still recoverable until explicitly destroyed. In an interview, the giveaway that someone has actually run Vault is that they know the policy path must be `secret/data/myapp/*` (with `data/`) even though the CLI write path omits it.
+**How to read this output:** the KV v2 engine wraps every secret in versioned metadata, which is why the path you read is `secret/data/myapp/...` even though you wrote to `secret/myapp/...` -- the `data/` segment is injected automatically and trips up most newcomers. The `version` field means you can roll back to a prior value, and `destroyed: false` means a soft-deleted secret is still recoverable until explicitly destroyed.
 
 **Python application using Vault (with hvac library):**
 
@@ -981,5 +981,7 @@ On compliance, the recurring theme is scope reduction and evidence. GDPR and CCP
 This closes our treatment of security: Chapter 8 has moved from the application-layer attacks and defenses of 8.1 down to the infrastructure that everything else stands on. But defenses you cannot verify are defenses you do not have, and the same is true of every other property of your system. Chapter 9 takes up that problem directly, beginning with 9.1 Testing Pyramid.
 
 *Last reviewed: 2026-06-08*
+
+[← 8.1 Application Security](application-security.md)
 
 **Next:** [9.1 Testing Pyramid](../09-testing-strategy/testing-pyramid.md)

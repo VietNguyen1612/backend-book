@@ -12,7 +12,7 @@ We proceed roughly in order of how far each option departs from REST. We start w
 
 REST's contract is server-driven: the server decides what each endpoint returns, and clients take it or leave it. GraphQL inverts that contract -- the server publishes a typed schema of what *can* be asked, and each client composes precisely the query it needs. Everything that follows, from resolvers to the N+1 problem to query cost analysis, is a consequence of handing that control to the client.
 
-**Schema-First Design**
+### Schema-First Design
 
 GraphQL uses a strongly typed schema to define the shape of your API. The schema declares types (the data structures), queries (read operations), and mutations (write operations). Clients can request exactly the fields they need, no more and no less. The schema also supports introspection -- clients can query the schema itself to discover available types and operations, making the API self-documenting.
 
@@ -172,13 +172,13 @@ curl -X POST http://localhost:8000/graphql \
   }'
 ```
 
-**Resolvers**
+### Resolvers
 
 Resolvers are the functions that fetch data for each field in the schema. Every field in a GraphQL type has a corresponding resolver. When a query is executed, the GraphQL engine walks the query tree and calls the appropriate resolver for each field. Resolvers can pull data from any source: a database, a REST API, a cache, or a computation.
 
 The resolver chain works hierarchically. If a `Post` type has an `author` field of type `User`, the engine first resolves the `Post`, then calls the `author` resolver on the result to resolve the nested `User`.
 
-**The N+1 Problem and DataLoader**
+### The N+1 Problem and DataLoader
 
 The N+1 problem is the most common performance pitfall in GraphQL. Consider a query that fetches 50 posts with their authors. The naive approach executes 1 query for the posts, then 50 individual queries for each author -- 51 queries total.
 
@@ -249,11 +249,11 @@ When a client runs `{ posts { title author { name } } }` against this schema, th
 Batch loading users: [1, 2]
 ```
 
-**How to read this output:** The line prints exactly once even though three `author` resolvers fired -- that is the whole point. DataLoader gathers every `.load()` call made during one tick of the event loop, deduplicates and batches the keys, then invokes `batch_load_users` a single time with `[1, 2]` (per-request caching collapses the duplicate request for ID 1, so the batch carries only the distinct keys). Without DataLoader you would instead see three separate "Batch loading users" lines -- the N+1 pattern. In production this is the difference between 1 `SELECT ... WHERE id IN (...)` and 50 round-trips per request; it is also the single most common GraphQL question in system-design interviews.
+The line prints exactly once even though three `author` resolvers fired -- that is the whole point. DataLoader gathers every `.load()` call made during one tick of the event loop, deduplicates and batches the keys, then invokes `batch_load_users` a single time with `[1, 2]` (per-request caching collapses the duplicate request for ID 1, so the batch carries only the distinct keys). Without DataLoader you would instead see three separate "Batch loading users" lines -- the N+1 pattern. In production this is the difference between 1 `SELECT ... WHERE id IN (...)` and 50 round-trips per request; it is also the single most common GraphQL question in system-design interviews.
 
 > **Common pitfall:** A DataLoader caches and batches only within one request, so you must create a fresh loader per request (as `get_context` does here). Sharing one loader instance across requests leaks stale data between users and is a real-world correctness bug, not just an optimization miss.
 
-**Pagination: Relay-Style Connections**
+### Pagination: Relay-Style Connections
 
 GraphQL has a standardized pagination pattern called Relay connections. It uses cursors for consistent pagination and provides metadata about whether more pages exist:
 
@@ -308,7 +308,7 @@ The four pieces of the connection envelope each have a specific job, and knowing
 
 The connection also conventionally exposes `totalCount` when the backend can afford it, but Relay deliberately makes that optional precisely because `COUNT(*)` is expensive on large tables -- the same reason REST cursor pagination prefers a "fetch one extra to detect more" trick over a count.
 
-**Authorization**
+### Authorization
 
 GraphQL allows authorization at multiple granularity levels. You can protect entire types, individual fields, or specific resolver logic. Directive-based authorization is a clean declarative approach:
 
@@ -376,7 +376,7 @@ schema = strawberry.Schema(
 
 In production you also enforce **persisted queries** (the client registers approved query documents by hash and sends only the hash), so arbitrary attacker-authored queries never reach the server at all -- the strongest defense, since depth and complexity limits only constrain queries you have already agreed to run.
 
-**When to Choose GraphQL vs REST**
+### When to Choose GraphQL vs REST
 
 GraphQL excels when: (a) multiple clients (web, mobile, IoT) need different data shapes from the same API, (b) data is deeply nested and would require many REST round-trips, (c) the frontend team needs to iterate rapidly without waiting for backend changes.
 
@@ -388,7 +388,7 @@ REST is better when: (a) your API is simple CRUD with flat resources, (b) HTTP c
 
 GraphQL optimizes for flexible clients, but it still ships text-based JSON over ordinary HTTP -- fine at the edge, wasteful between services that call each other thousands of times per second. gRPC attacks that interior path: a compact binary encoding, code-generated clients in every language, and HTTP/2 transport that supports streaming in both directions. It is the option you reach for when both ends of the conversation are servers you control.
 
-**Protocol Buffers (protobuf)**
+### Protocol Buffers (protobuf)
 
 gRPC uses Protocol Buffers as its interface definition language and serialization format. You define your service and message types in `.proto` files, then use the `protoc` compiler to generate client and server code in any supported language. Protobuf messages are serialized to a compact binary format that is 5-10x smaller than JSON and 5-10x faster to serialize/deserialize.
 
@@ -473,7 +473,7 @@ python -m grpc_tools.protoc \
 
 This generates `user_service_pb2.py` (message classes) and `user_service_pb2_grpc.py` (service stubs).
 
-**Implementing the gRPC Server**
+### Implementing the gRPC Server
 
 ```python
 # server.py -- gRPC server implementation
@@ -555,7 +555,7 @@ if __name__ == "__main__":
     serve()
 ```
 
-**Implementing the gRPC Client**
+### Implementing the gRPC Client
 
 ```python
 # client.py -- gRPC client
@@ -603,9 +603,9 @@ Event: heartbeat
 Bulk created: 3 users
 ```
 
-**How to read this output:** Each line maps to one RPC pattern. `Created`/`Fetched` are unary calls -- a single request and a single response, the gRPC equivalent of `POST` then `GET`. `Event: heartbeat` is one frame pulled from the *server-streaming* `WatchUsers` call; the loop `break`s after one, but the server would keep yielding every two seconds over the same open HTTP/2 stream. `Bulk created: 3 users` is the *client-streaming* result: the client streamed three `CreateUserRequest` messages and the server replied once with the count. Note IDs depend on server state -- because the server holds users in an in-memory dict that resets on restart, a fresh run gives Alice `id=1`; re-running against a still-live server would continue from where it left off, a classic source of "works once, fails on replay" confusion in stateful demos.
+Each line maps to one RPC pattern. `Created`/`Fetched` are unary calls -- a single request and a single response, the gRPC equivalent of `POST` then `GET`. `Event: heartbeat` is one frame pulled from the *server-streaming* `WatchUsers` call; the loop `break`s after one, but the server would keep yielding every two seconds over the same open HTTP/2 stream. `Bulk created: 3 users` is the *client-streaming* result: the client streamed three `CreateUserRequest` messages and the server replied once with the count. Note IDs depend on server state -- because the server holds users in an in-memory dict that resets on restart, a fresh run gives Alice `id=1`; re-running against a still-live server would continue from where it left off, a classic source of "works once, fails on replay" confusion in stateful demos.
 
-**Communication Patterns**
+### Communication Patterns
 
 gRPC supports four communication patterns, each suited to different use cases:
 
@@ -616,11 +616,11 @@ gRPC supports four communication patterns, each suited to different use cases:
 | Client streaming     | Stream request, single response | File uploads, bulk ingestion    |
 | Bidirectional stream | Stream both directions          | Chat, real-time collaboration   |
 
-**HTTP/2 Foundation**
+### HTTP/2 Foundation
 
 gRPC is built on HTTP/2, which provides multiplexing (multiple requests over a single TCP connection), header compression (HPACK), and binary framing. This means lower latency and better connection utilization compared to HTTP/1.1 REST. A single gRPC connection can handle many concurrent RPCs without head-of-line blocking.
 
-**Interceptors**
+### Interceptors
 
 Interceptors are gRPC's equivalent of middleware. They allow you to add cross-cutting concerns such as authentication, logging, metrics, and retry logic:
 
@@ -653,7 +653,7 @@ gRPC /userservice.UserService/GetUser completed in 0.001s
 
 **What's happening:** The method name arrives fully qualified as `/<package>.<Service>/<Method>` -- the same path gRPC puts on the wire as an HTTP/2 `:path` header -- which is exactly the label you want when exporting these timings to Prometheus or a tracing backend. Because the interceptor wraps `continuation`, the cross-cutting concern (timing here, but equally auth tokens or retries) lives in one place instead of being copy-pasted into every stub call. Sub-millisecond latencies like `0.001s` are typical for local unary RPCs and reflect protobuf's compact binary encoding; the exact figures vary by machine and network.
 
-**When to Choose gRPC**
+### When to Choose gRPC
 
 gRPC is ideal for inter-service communication (especially in polyglot environments where services are written in different languages), performance-critical paths, streaming data, and scenarios where well-defined service contracts are important. REST remains better for public-facing APIs (browser compatibility), simpler tooling and debugging (you can test REST with curl), and when human-readable payloads matter.
 
@@ -663,7 +663,7 @@ gRPC is ideal for inter-service communication (especially in polyglot environmen
 
 GraphQL and gRPC change what travels over the connection, but both still assume the client initiates every exchange. Some workloads invert that assumption: a chat message, a price tick, or a streamed LLM token must reach the client the moment the server has it, not on the next poll. This section covers the two standard ways to keep a connection open for server push -- full-duplex WebSocket and the simpler, HTTP-native Server-Sent Events -- and what it takes to scale them beyond a single server.
 
-**WebSocket**
+### WebSocket
 
 WebSocket provides full-duplex, persistent communication over a single TCP connection. The connection starts as an HTTP request that is "upgraded" to the WebSocket protocol. Once established, both the client and server can send messages at any time without the overhead of establishing new connections. This makes WebSocket ideal for real-time applications: chat, gaming, live collaboration, and trading platforms.
 
@@ -731,7 +731,7 @@ ws.onclose = (event) => {
 };
 ```
 
-**Server-Sent Events (SSE)**
+### Server-Sent Events (SSE)
 
 SSE is a simpler alternative to WebSocket when you only need server-to-client communication. It is built on standard HTTP, which means it works through proxies and load balancers without special configuration, and the browser's `EventSource` API automatically handles reconnection. SSE is perfect for live feeds, notifications, progress updates, and streaming LLM responses.
 
@@ -841,7 +841,7 @@ eventSource.onerror = (error) => {
 };
 ```
 
-**WebSocket Scaling**
+### WebSocket Scaling
 
 A single server can handle tens of thousands of WebSocket connections, but when you have multiple server instances behind a load balancer, you face a problem: a message sent to server A needs to reach clients connected to server B. There are two main solutions:
 
@@ -890,7 +890,7 @@ async def websocket_endpoint(websocket: WebSocket, room_id: str):
 
 Additional scaling considerations: impose connection limits per server, implement heartbeats (ping/pong frames) to detect dead connections, and use graceful reconnection with exponential backoff on the client side.
 
-**When to Use Each**
+### When to Use Each
 
 | Technology   | Direction       | Best For                                       |
 |--------------|----------------|-------------------------------------------------|
@@ -904,7 +904,7 @@ Additional scaling considerations: impose connection limits per server, implemen
 
 Everything so far -- REST, GraphQL, gRPC, even push connections -- keeps the caller and the callee alive at the same moment. The final step away from REST is to drop that requirement: the producer hands work to a broker and moves on, and a consumer processes it whenever it can. This decoupling is what lets an API respond in milliseconds while emails, reports, and downstream integrations happen in the background; here we look at the main tools for it in a Python shop -- RabbitMQ, Kafka, Celery, webhooks, and the AsyncAPI specification that documents them.
 
-**RabbitMQ**
+### RabbitMQ
 
 RabbitMQ implements the AMQP (Advanced Message Queuing Protocol) and provides a flexible routing model based on exchanges and queues. A producer publishes a message to an exchange, which then routes it to one or more queues based on bindings and routing rules. Consumers pull messages from queues.
 
@@ -1053,7 +1053,7 @@ Delivered to orders [2] @ 15
 ...
 ```
 
-**How to read this output:** Each line is a *broker acknowledgement*, not just a local enqueue -- `produce()` only buffers the message; the callback runs later when the broker confirms the write, which is why `flush()` (or the callbacks may never run). The number in brackets is the partition: Kafka hashes the message `key` to pick it, so the same key always lands on the same partition, guaranteeing per-key ordering -- this is how you keep all events for one `order_id` in order while still parallelizing across partitions. The `@ N` is the offset, the message's permanent position in that partition's log; consumers track offsets to know what they have read and to replay from any point. Partition assignment and offsets depend on your topic's partition count and existing data, so exact values will differ.
+Each line is a *broker acknowledgement*, not just a local enqueue -- `produce()` only buffers the message; the callback runs later when the broker confirms the write, which is why `flush()` (or the callbacks may never run). The number in brackets is the partition: Kafka hashes the message `key` to pick it, so the same key always lands on the same partition, guaranteeing per-key ordering -- this is how you keep all events for one `order_id` in order while still parallelizing across partitions. The `@ N` is the offset, the message's permanent position in that partition's log; consumers track offsets to know what they have read and to replay from any point. Partition assignment and offsets depend on your topic's partition count and existing data, so exact values will differ.
 
 ```python
 # kafka_consumer.py
@@ -1091,7 +1091,7 @@ finally:
     consumer.close()
 ```
 
-**Celery**
+### Celery
 
 Celery is Python's standard distributed task queue. It uses a broker (Redis or RabbitMQ) to distribute tasks to worker processes and a result backend to store return values. Celery excels at offloading long-running or resource-intensive work from the request-response cycle.
 
@@ -1257,87 +1257,92 @@ $ celery -A celery_app worker --loglevel=info --concurrency=4
 [INFO] celery@host ready.
 ```
 
-**How to read this output:** The `[tasks]` block is the fast sanity check -- if a task you expected is missing here, the worker never imported it and `.delay()` calls will sit in the queue forever or raise `NotRegistered`; this is the first thing to check when "my Celery task isn't running." `concurrency: 4 (prefork)` means four OS worker processes, so CPU-bound tasks run truly in parallel (unlike threads under the GIL). `celery@host ready.` is the signal that the worker has connected to the broker and is consuming -- until that line appears, queued tasks are buffering in Redis, not executing.
+The `[tasks]` block is the fast sanity check -- if a task you expected is missing here, the worker never imported it and `.delay()` calls will sit in the queue forever or raise `NotRegistered`; this is the first thing to check when "my Celery task isn't running." `concurrency: 4 (prefork)` means four OS worker processes, so CPU-bound tasks run truly in parallel (unlike threads under the GIL). `celery@host ready.` is the signal that the worker has connected to the broker and is consuming -- until that line appears, queued tasks are buffering in Redis, not executing.
 
-**Webhooks**
+### Webhooks
 
-Webhooks are HTTP callbacks -- when an event occurs in system A, it sends an HTTP POST to a URL registered by system B. Design considerations for a robust webhook system:
+A webhook delivers an event by HTTP POST. A lost acknowledgement can cause redelivery even when the receiver committed successfully. The receiver needs both authentication and durable deduplication.
+
+**Sender excerpt.** Use a configured partner endpoint, an egress policy and a random shared secret from a secrets manager. Persist the event before sending. Keep the same event ID on every attempt and sign the exact bytes sent.
 
 ```python
-# webhook_sender.py -- Sending webhooks with reliability
-import hashlib, hmac, json, time
+import hashlib
+import hmac
+import json
+import os
+import time
 import httpx
-from tenacity import retry, stop_after_attempt, wait_exponential
 
-WEBHOOK_SECRET = "whsec_your_secret_key"
-
-def sign_payload(payload: str, secret: str) -> str:
-    """Generate HMAC-SHA256 signature for webhook payload."""
+def deliver_webhook(event):
+    body = json.dumps(event, separators=(",", ":")).encode()
     timestamp = str(int(time.time()))
-    signed_payload = f"{timestamp}.{payload}"
-    signature = hmac.new(
-        secret.encode(), signed_payload.encode(), hashlib.sha256
-    ).hexdigest()
-    return f"t={timestamp},v1={signature}"
-
-@retry(
-    stop=stop_after_attempt(5),
-    wait=wait_exponential(multiplier=1, min=2, max=300),
-)
-def deliver_webhook(url: str, event: dict):
-    """Deliver webhook with HMAC signature and retry with exponential backoff."""
-    payload = json.dumps(event)
-    signature = sign_payload(payload, WEBHOOK_SECRET)
-
+    signed = timestamp.encode() + b"." + body
+    digest = hmac.new(os.environ["WEBHOOK_SECRET"].encode(), signed, hashlib.sha256)
     response = httpx.post(
-        url,
-        content=payload,
-        headers={
-            "Content-Type": "application/json",
-            "X-Webhook-Signature": signature,
-            "X-Webhook-ID": event.get("id", ""),
-        },
-        timeout=30.0,
+        "https://partner.example.com/webhooks/orders/",
+        content=body, timeout=5, follow_redirects=False,
+        headers={"Content-Type": "application/json",
+                 "X-Webhook-Signature": f"t={timestamp},v1={digest.hexdigest()}"},
     )
     response.raise_for_status()
-    return response
-
-# Receiver side -- verifying the webhook
-from fastapi import FastAPI, Request, HTTPException
-
-app = FastAPI()
-
-@app.post("/webhooks/orders")
-async def receive_webhook(request: Request):
-    body = await request.body()
-    signature_header = request.headers.get("X-Webhook-Signature", "")
-
-    # Parse signature header
-    parts = dict(p.split("=", 1) for p in signature_header.split(","))
-    timestamp = parts.get("t", "")
-    received_sig = parts.get("v1", "")
-
-    # Verify signature
-    expected_payload = f"{timestamp}.{body.decode()}"
-    expected_sig = hmac.new(
-        WEBHOOK_SECRET.encode(), expected_payload.encode(), hashlib.sha256
-    ).hexdigest()
-
-    if not hmac.compare_digest(received_sig, expected_sig):
-        raise HTTPException(status_code=401, detail="Invalid signature")
-
-    # Check timestamp to prevent replay attacks (reject if older than 5 min)
-    if abs(time.time() - int(timestamp)) > 300:
-        raise HTTPException(status_code=401, detail="Timestamp too old")
-
-    event = json.loads(body)
-    print(f"Received event: {event}")
-
-    # Process idempotently -- use X-Webhook-ID to deduplicate
-    return {"status": "received"}
 ```
 
-**AsyncAPI**
+Retry timeouts, 429 and transient 5xx errors with bounded backoff and jitter. Respect Retry-After. Route permanent failures to an operator. Enforce a body size limit at the proxy.
+
+**Receiver excerpt** from `bookstore/books/webhook.py` for a single partner. The signed JSON contains UUIDs in `id` and `order_id` and the event type `order.paid`. Inbox uses the event ID as its primary key. For multiple providers include the authenticated provider in the unique key.
+
+```python
+import hashlib
+import hmac
+import json
+import os
+import re
+import time
+from uuid import UUID
+
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+
+from .models import Inbox
+
+
+@csrf_exempt  # Machine endpoint. Only the signed request authenticates the sender.
+@require_POST
+def webhook(request):
+    secret = os.getenv("WEBHOOK_SECRET")
+    if not secret:
+        return JsonResponse({"detail": "Webhook disabled"}, status=503)
+    header = request.headers.get("X-Webhook-Signature", "")
+    match = re.fullmatch(r"t=([0-9]{10}),v1=([0-9a-f]{64})", header)
+    if not match:
+        return JsonResponse({"detail": "Invalid signature"}, status=401)
+    timestamp, supplied = match.groups()
+    signed = timestamp.encode() + b"." + request.body
+    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    if (
+        not hmac.compare_digest(expected, supplied)
+        or abs(time.time() - int(timestamp)) > 300
+    ):
+        return JsonResponse({"detail": "Invalid signature"}, status=401)
+    try:
+        data = json.loads(request.body)
+        if not isinstance(data, dict) or data.get("type") != "order.paid":
+            raise ValueError
+        event_id = UUID(str(data["id"]))
+        order_id = UUID(str(data["order_id"]))
+    except (KeyError, ValueError, RecursionError):
+        return JsonResponse({"detail": "Invalid event"}, status=400)
+    payload = {"type": "order.paid", "order_id": str(order_id)}
+    event, _ = Inbox.objects.get_or_create(pk=event_id, defaults={"payload": payload})
+    if event.payload != payload:
+        return JsonResponse({"detail": "Conflicting event"}, status=409)
+    return JsonResponse({"accepted": True}, status=202)
+```
+
+A 202 acknowledges durable acceptance only. A worker must still process pending events and record completion atomically with local effects. Reconcile external effects with their own idempotency keys. Test duplicate delivery, changed payloads, malformed headers and stale timestamps. Monitor event IDs and outcomes without logging raw payloads.
+
+### AsyncAPI
 
 AsyncAPI is the OpenAPI equivalent for asynchronous APIs. It provides a specification format for documenting message channels, schemas, and operations for event-driven architectures. You can define your Kafka topics, RabbitMQ exchanges, and WebSocket channels in a machine-readable format and auto-generate documentation and code from it.
 
@@ -1352,5 +1357,7 @@ For server push, the decision rule is direction: Server-Sent Events for one-way 
 Whatever protocol your API speaks, every one of these channels carries requests that must be tied to an identity and checked against permissions -- the subject of 5.3 Authentication & Authorization.
 
 *Last reviewed: 2026-06-08*
+
+[← 5.1 RESTful APIs](restful-apis.md)
 
 **Next:** [5.3 Authentication & Authorization](authentication-and-authorization.md)

@@ -34,12 +34,12 @@ Work through 18 problems from two pointers and sliding windows to graph traversa
 
 ### [1.6 Practical Implementation Interviews](practical-implementation-interviews.md)
 
-Practice 12 timed implementation exercises across caching, rate limiting, concurrency, scheduling, streaming statistics and React virtualization. Each prompt includes a difficulty rating and a concrete test. A worked TTL cache example explores renewal races and cleanup costs.
+Practice 11 timed implementation exercises across caching, rate limiting, concurrency, scheduling and streaming statistics. Each prompt includes a difficulty rating and a concrete test. A worked TTL cache example explores renewal races and cleanup costs.
 
 ---
 
 ## Homework
 
-Hands-on exercises for this chapter -- see [homework/questions.md](homework/questions.md). Skeleton files (`hw_*.py`) live alongside the questions in the [`homework/`](homework/) folder.
+Hands-on exercises for this chapter -- see [homework/questions.md](homework/questions.md). Skeleton files (`hw_*.py`) live alongside the questions in the homework folder.
 
 [Back to Book Index](../../README.md)

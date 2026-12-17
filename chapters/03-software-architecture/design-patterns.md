@@ -79,7 +79,7 @@ Running this prints:
 Sending SMS to +1234567890: Your order has shipped!
 ```
 
-**How to read this output:** The caller never wrote `SMSNotification()` directly -- it passed the string `"sms"` and got back the right concrete class. That indirection is the whole point: in production, the channel usually comes from config, a database column, or the request body, so the calling code stays the same whether the system adds Slack, webhook, or in-app channels later. Swapping the `factories` dict (or loading it from an entry-point registry) extends behavior without touching `notifier.send(...)`.
+The caller never wrote `SMSNotification()` directly -- it passed the string `"sms"` and got back the right concrete class. That indirection is the whole point: in production, the channel usually comes from config, a database column, or the request body, so the calling code stays the same whether the system adds Slack, webhook, or in-app channels later. Swapping the `factories` dict (or loading it from an entry-point registry) extends behavior without touching `notifier.send(...)`.
 
 > **Common pitfall:** A factory that grows a long `if/elif channel == ...` ladder instead of a lookup table is a classic code smell -- every new type forces an edit to the same function, violating open/closed. The dict-dispatch form above sidesteps that, and raising `ValueError` on an unknown key surfaces typos loudly instead of silently returning `None`.
 
@@ -396,7 +396,7 @@ conn#1 ran: SELECT 1
 conn#2 ran: SELECT 2
 ```
 
-**How to read this output:** Both "Opening expensive connection" lines appear *before* `--- pool ready ---` -- the cost is paid once at startup, not per query. Crucially, the second `acquire()` prints no new "Opening..." line: it handed back a connection already in the pool. That is the entire value proposition under load -- a web app serving thousands of requests reuses a handful of connections instead of opening one per request (which would exhaust the database's connection limit). The `queue.Queue.get(timeout=...)` also gives you free backpressure: if every connection is checked out, the caller blocks (or times out) rather than overwhelming the backend, which is why SQLAlchemy's `pool_size` + `max_overflow` and PgBouncer exist. The `Queue` is thread-safe, so this pool is safe to share across worker threads without extra locking.
+Both "Opening expensive connection" lines appear *before* `--- pool ready ---` -- the cost is paid once at startup, not per query. Crucially, the second `acquire()` prints no new "Opening..." line: it handed back a connection already in the pool. That is the entire value proposition under load -- a web app serving thousands of requests reuses a handful of connections instead of opening one per request (which would exhaust the database's connection limit). The `queue.Queue.get(timeout=...)` also gives you free backpressure: if every connection is checked out, the caller blocks (or times out) rather than overwhelming the backend, which is why SQLAlchemy's `pool_size` + `max_overflow` and PgBouncer exist. The `Queue` is thread-safe, so this pool is safe to share across worker threads without extra locking.
 
 > **Common pitfall:** A pooled object must be *reset* before reuse -- a database connection mid-transaction or an HTTP client with stale headers will leak state into the next caller. Real pools validate/recycle connections (SQLAlchemy's `pool_pre_ping`) and cap object lifetime, because a connection silently dropped by the server will otherwise be handed to an unsuspecting caller as a broken resource.
 
@@ -422,10 +422,10 @@ from typing import Protocol
 
 # Your application expects this interface
 class PaymentProcessor(Protocol):
-    def charge(self, amount: float, currency: str) -> dict: ...
+    def charge(self, cents: int, currency: str, operation_id: str) -> dict: ...
 
 
-# Third-party library has a different interface
+# Illustrative SDK stubs for USD only. They print calls and never move money.
 class StripeSDK:
     def create_charge(self, amount_cents: int, currency_code: str, idempotency_key: str) -> dict:
         print(f"Stripe: charging {amount_cents} {currency_code}")
@@ -433,23 +433,23 @@ class StripeSDK:
 
 
 class PayPalSDK:
-    def execute_payment(self, value: str, currency: str) -> dict:
+    def execute_payment(self, value: str, currency: str, request_id: str) -> dict:
         print(f"PayPal: paying {value} {currency}")
         return {"payment_id": "PAY-456", "state": "approved"}
 
 
 # Adapters translate between your interface and the third-party interface
-import uuid
+from decimal import Decimal
 
 class StripeAdapter:
     def __init__(self, stripe: StripeSDK):
         self.stripe = stripe
 
-    def charge(self, amount: float, currency: str) -> dict:
+    def charge(self, cents: int, currency: str, operation_id: str) -> dict:
         result = self.stripe.create_charge(
-            amount_cents=int(amount * 100),
+            amount_cents=cents,
             currency_code=currency.lower(),
-            idempotency_key=str(uuid.uuid4()),
+            idempotency_key=operation_id,
         )
         return {"provider": "stripe", "transaction_id": result["id"], "status": result["status"]}
 
@@ -458,25 +458,26 @@ class PayPalAdapter:
     def __init__(self, paypal: PayPalSDK):
         self.paypal = paypal
 
-    def charge(self, amount: float, currency: str) -> dict:
+    def charge(self, cents: int, currency: str, operation_id: str) -> dict:
         result = self.paypal.execute_payment(
-            value=f"{amount:.2f}",
+            value=f"{Decimal(cents) / 100:.2f}",
+            request_id=operation_id,
             currency=currency.upper(),
         )
         return {"provider": "paypal", "transaction_id": result["payment_id"], "status": result["state"]}
 
 
 # Client code works with the uniform interface
-def process_order(processor: PaymentProcessor, total: float) -> dict:
-    return processor.charge(total, "USD")
+def process_order(processor: PaymentProcessor, total_cents: int, operation_id: str) -> dict:
+    return processor.charge(total_cents, "USD", operation_id)
 
 
 # Swap implementations freely
 stripe_processor = StripeAdapter(StripeSDK())
 paypal_processor = PayPalAdapter(PayPalSDK())
 
-process_order(stripe_processor, 99.99)
-process_order(paypal_processor, 99.99)
+process_order(stripe_processor, 9999, "order-a")
+process_order(paypal_processor, 9999, "order-b")
 ```
 
 Running this prints:
@@ -486,7 +487,7 @@ Stripe: charging 9999 usd
 PayPal: paying 99.99 USD
 ```
 
-**How to read this output:** Notice the two SDKs disagree on everything -- Stripe wants integer cents (`9999`) and a lowercase currency, PayPal wants a formatted string (`99.99`) and uppercase. The adapter absorbs those differences so `process_order` only ever calls `charge(total, "USD")`. This is exactly why adapters matter in production: when you switch payment providers, add a fallback processor, or run an A/B split between gateways, the business logic that calls `charge(...)` never changes -- only which adapter you inject does. The normalized return shape (`{"provider", "transaction_id", "status"}`) is what lets downstream code log and reconcile transactions uniformly.
+The first SDK expects cents and a lowercase currency code. The second takes a decimal string and an uppercase code. Both receive a stable ID from the caller. These are two independent orders. Never switch providers on an ambiguous timeout without first reconciling the original operation.
 
 In a Django project, adapters are used when integrating multiple email providers (SendGrid, Mailgun, SES), storage backends (S3, GCS, local filesystem), or authentication providers (OAuth2, SAML, LDAP).
 
@@ -579,7 +580,7 @@ INFO:__main__:Fetching key=user:42
 INFO:__main__:Fetched key=user:42 in 0.103s
 ```
 
-**How to read this output:** The log lines come from the outermost wrapper (`LoggingDecorator`) -- the request enters at the top of the stack and falls through `Retry -> Caching -> Database`, then unwinds back up. The `0.103s` reflects the real `time.sleep(0.1)` in `DatabaseFetcher`. Call `fetch("user:42")` a second time and the timing drops to near zero because `CachingDecorator` short-circuits before the database layer ever runs (and emits `Cache hit for user:42`). The order in which you wrap matters: putting caching *inside* logging means cache hits are still logged; flipping them would log only genuine misses.
+The log lines come from the outermost wrapper (`LoggingDecorator`) -- the request enters at the top of the stack and falls through `Retry -> Caching -> Database`, then unwinds back up. The `0.103s` reflects the real `time.sleep(0.1)` in `DatabaseFetcher`. Call `fetch("user:42")` a second time and the timing drops to near zero because `CachingDecorator` short-circuits before the database layer ever runs (and emits `Cache hit for user:42`). The order in which you wrap matters: putting caching *inside* logging means cache hits are still logged; flipping them would log only genuine misses.
 
 > **Common pitfall:** Decorator order is a real source of production bugs. If you wrap retry *outside* logging, each retry attempt gets logged separately; if you wrap caching *outside* retry, a cached failure can mask a now-recovered backend. Always reason about which responsibility should run first.
 
@@ -675,7 +676,7 @@ Shipment created for PROD-1 to 123 Main St
 Confirmation sent to a@b.com for SHIP_456
 ```
 
-**How to read this output:** Each line comes from a different subsystem, but the client issued exactly one call. That is the facade's value -- it collapses a six-step orchestration (inventory, payment, shipping, notification) into `place_order(...)`, so a view or API handler never has to know the correct ordering or which services to wire together. The sequence also encodes the business rule: stock is reserved *before* payment, and the customer is notified only after a tracking number exists. In real systems this is where service-layer classes live; keeping orchestration here (not in the view) is what keeps controllers thin and the workflow testable in isolation.
+Each line comes from a different subsystem, but the client issued exactly one call. That is the facade's value -- it collapses a six-step orchestration (inventory, payment, shipping, notification) into `place_order(...)`, so a view or API handler never has to know the correct ordering or which services to wire together. The sequence also encodes the business rule: stock is reserved *before* payment, and the customer is notified only after a tracking number exists. In real systems this is where service-layer classes live; keeping orchestration here (not in the view) is what keeps controllers thin and the workflow testable in isolation.
 
 In a Django project, service classes often act as facades that coordinate models, external APIs, and notifications behind a single method that views can call.
 
@@ -752,7 +753,7 @@ Connecting to postgresql://localhost/mydb...
 Executing: SELECT * FROM users
 ```
 
-**How to read this output:** The key signal is *ordering*. Constructing the proxy prints nothing about connecting -- the `Connecting to...` line (and its one-second delay from `time.sleep(1)`) appears only when `query()` runs and triggers `_get_db()`. That deferral is the whole purpose of a virtual proxy: in a web request that may short-circuit early (a cache hit, a 403, a validation error), you never pay the expensive connection cost unless you actually need the resource. Query the proxy a second time and `Connecting to...` does *not* reprint, because `_real_db` is now cached. This is precisely how Django's `SimpleLazyObject` defers loading `request.user` until a view actually touches it.
+The key signal is *ordering*. Constructing the proxy prints nothing about connecting -- the `Connecting to...` line (and its one-second delay from `time.sleep(1)`) appears only when `query()` runs and triggers `_get_db()`. That deferral is the whole purpose of a virtual proxy: in a web request that may short-circuit early (a cache hit, a 403, a validation error), you never pay the expensive connection cost unless you actually need the resource. Query the proxy a second time and `Connecting to...` does *not* reprint, because `_real_db` is now cached. This is precisely how Django's `SimpleLazyObject` defers loading `request.user` until a view actually touches it.
 
 In Python, `__getattr__` provides a concise way to implement proxies by delegating attribute access to the wrapped object. Django's `SimpleLazyObject` is a real-world example of a virtual proxy.
 
@@ -892,7 +893,7 @@ Reminder(SmsChannel()).send({"message": "renew cert", "due": "Friday"})
 [sms] Reminder: renew cert (due Friday)
 ```
 
-**How to read this output:** The same `Alert` class produced both an email and an SMS line -- the message *type* and the *channel* were chosen independently and composed at the call site. That is the structural win: adding a new channel (say Slack) is one new `Channel` subclass that *every* notification type can immediately use, with zero edits to `Alert` or `Reminder`; adding a new message type is one new `Notification` subclass that works over every existing channel. Without Bridge, each new channel would force you to add one subclass per message type. Bridge and Strategy look similar in Python (both inject a collaborator), but the intent differs: Strategy swaps one *algorithm*, Bridge separates two whole *dimensions of variation* that each have their own hierarchy.
+The same `Alert` class produced both an email and an SMS line -- the message *type* and the *channel* were chosen independently and composed at the call site. That is the structural win: adding a new channel (say Slack) is one new `Channel` subclass that *every* notification type can immediately use, with zero edits to `Alert` or `Reminder`; adding a new message type is one new `Notification` subclass that works over every existing channel. Without Bridge, each new channel would force you to add one subclass per message type. Bridge and Strategy look similar in Python (both inject a collaborator), but the intent differs: Strategy swaps one *algorithm*, Bridge separates two whole *dimensions of variation* that each have their own hierarchy.
 
 > **Key Takeaway:** Structural patterns help you compose objects into larger structures while keeping things flexible. Adapter bridges incompatible interfaces, Decorator adds behavior without modifying classes, Facade simplifies complex subsystems, Proxy controls access, and Composite handles tree structures. In Python, duck typing and Protocols make these patterns lighter than in statically-typed languages.
 
@@ -1061,7 +1062,7 @@ Holiday pricing (1.5x):
   Total: $3184.42
 ```
 
-**How to read this output:** Same cart, same items, three totals -- only the injected strategy changed. The `Widget` line tells the story: 200 units at $9.99 is $1998.00 under regular pricing, but $1798.20 under bulk (the 10% discount kicks in because quantity > 100), and $2997.00 under the 1.5x seasonal multiplier. `Gadget` (5 units) gets no bulk discount because it is under the 100-unit threshold, which is why its price only changes under seasonal pricing. This is the production payoff of Strategy: pricing rules, A/B experiments, and promotional campaigns become a runtime choice rather than branching logic baked into `checkout()` -- you can pull the active strategy from a feature flag or a customer's plan tier without rewriting the cart.
+Same cart, same items, three totals -- only the injected strategy changed. The `Widget` line tells the story: 200 units at $9.99 is $1998.00 under regular pricing, but $1798.20 under bulk (the 10% discount kicks in because quantity > 100), and $2997.00 under the 1.5x seasonal multiplier. `Gadget` (5 units) gets no bulk discount because it is under the 100-unit threshold, which is why its price only changes under seasonal pricing. This is the production payoff of Strategy: pricing rules, A/B experiments, and promotional campaigns become a runtime choice rather than branching logic baked into `checkout()` -- you can pull the active strategy from a feature flag or a customer's plan tier without rewriting the cart.
 
 Strategy is one of the most commonly used patterns in backend development. In a Django project, you might use it for: different serialization formats (JSON, CSV, XML), different authentication methods, different search backends, or different caching strategies.
 
@@ -1276,7 +1277,7 @@ Running this prints:
 [Log] Response: 200
 ```
 
-**How to read this output:** Read the lines top to bottom as the request travelling *into* the chain (`Auth -> RateLimit -> Log`) and then the last `[Log] Response: 200` as it unwinds back *out*. Each handler did its one job and called `pass_to_next(request)` to continue. The decisive feature is short-circuiting: if the `Authorization` header had been missing, `AuthenticationMiddleware` would have set `response_code = 401` and returned immediately -- you would see only the auth line, and rate-limiting and logging would never run. That early-exit-on-failure is exactly what you want in a real request pipeline, and it is how Django's `settings.MIDDLEWARE` list behaves: order determines which checks gate the others.
+Read the lines top to bottom as the request travelling *into* the chain (`Auth -> RateLimit -> Log`) and then the last `[Log] Response: 200` as it unwinds back *out*. Each handler did its one job and called `pass_to_next(request)` to continue. The decisive feature is short-circuiting: if the `Authorization` header had been missing, `AuthenticationMiddleware` would have set `response_code = 401` and returned immediately -- you would see only the auth line, and rate-limiting and logging would never run. That early-exit-on-failure is exactly what you want in a real request pipeline, and it is how Django's `settings.MIDDLEWARE` list behaves: order determines which checks gate the others.
 
 > **Common pitfall:** Middleware ordering is load-bearing. Put rate limiting *before* authentication and you let unauthenticated traffic consume your rate-limit budget; put logging at the very end and a handler that short-circuits earlier produces no log line at all. The chain's order is a design decision, not an implementation detail.
 
@@ -1467,7 +1468,7 @@ print(CsvSalesReport().generate("sales.csv"))
 Bob=200
 ```
 
-**How to read this output:** Only `Bob=200` survived because `CsvSalesReport` overrode the `transform` hook to drop rows under 150, while inheriting the fixed `fetch -> parse -> transform -> format` order from the base class. That fixed order is the point: the base class owns the *workflow*, so every report variant is guaranteed to fetch before parsing and parse before formatting -- a subclass cannot accidentally reorder or skip a step. Django's class-based generic views are this pattern in production: `ListView` defines the request-handling skeleton (`get_queryset -> paginate -> get_context_data -> render`), and you override just `get_queryset()`. The risk is the inverse of its strength: deep template hierarchies create the fragile-base-class problem, which is why composition-based Strategy is often preferred when steps need to vary freely.
+Only `Bob=200` survived because `CsvSalesReport` overrode the `transform` hook to drop rows under 150, while inheriting the fixed `fetch -> parse -> transform -> format` order from the base class. That fixed order is the point: the base class owns the *workflow*, so every report variant is guaranteed to fetch before parsing and parse before formatting -- a subclass cannot accidentally reorder or skip a step. Django's class-based generic views are this pattern in production: `ListView` defines the request-handling skeleton (`get_queryset -> paginate -> get_context_data -> render`), and you override just `get_queryset()`. The risk is the inverse of its strength: deep template hierarchies create the fragile-base-class problem, which is why composition-based Strategy is often preferred when steps need to vary freely.
 
 ---
 
@@ -1517,7 +1518,7 @@ login button enabled: False
 login button enabled: True
 ```
 
-**How to read this output:** Typing into the username field never directly touched the login button -- the field only told the mediator "I changed," and the mediator decided to enable the button. That indirection is why the field knows nothing about the button's existence: you can add a password field, a "forgot password" link, or a captcha and only the mediator changes, not the existing widgets. The same pattern scales up in backend systems as the in-process event bus / coordinator: the Observer's `EventBus` shown earlier is essentially a mediator for domain events, and a Saga orchestrator (see Architectural Styles) is a mediator coordinating services. The trade-off is real -- a mediator can decay into a god object if you push *all* logic into it rather than just the cross-object coordination.
+Typing into the username field never directly touched the login button -- the field only told the mediator "I changed," and the mediator decided to enable the button. That indirection is why the field knows nothing about the button's existence: you can add a password field, a "forgot password" link, or a captcha and only the mediator changes, not the existing widgets. The same pattern scales up in backend systems as the in-process event bus / coordinator: the Observer's `EventBus` shown earlier is essentially a mediator for domain events, and a Saga orchestrator (see Architectural Styles) is a mediator coordinating services. The trade-off is real -- a mediator can decay into a god object if you push *all* logic into it rather than just the cross-object coordination.
 
 ---
 
@@ -1551,7 +1552,7 @@ for batch in paginate(total=7, page_size=3):
 [7]
 ```
 
-**How to read this output:** The three batches were produced one at a time, on demand -- at no point did `paginate` build a list of all seven items, let alone all seven pages. Swap `total=7` for `total=10_000_000` and the memory footprint is unchanged: only one page exists at a time. This is exactly how you stream large query results (`queryset.iterator()` in Django, server-side cursors in psycopg), process a multi-gigabyte file line by line, or page through an external API without loading every record. The `yield` keyword turns the function into a generator whose execution suspends at each `yield` and resumes on the next iteration, which is what makes the laziness possible. Contrast with returning a fully-built list, which would force every page into memory before the first one could be processed.
+The three batches were produced one at a time, on demand -- at no point did `paginate` build a list of all seven items, let alone all seven pages. Swap `total=7` for `total=10_000_000` and the memory footprint is unchanged: only one page exists at a time. This is exactly how you stream large query results (`queryset.iterator()` in Django, server-side cursors in psycopg), process a multi-gigabyte file line by line, or page through an external API without loading every record. The `yield` keyword turns the function into a generator whose execution suspends at each `yield` and resumes on the next iteration, which is what makes the laziness possible. Contrast with returning a fully-built list, which would force every page into memory before the first one could be processed.
 
 ---
 
@@ -1610,7 +1611,7 @@ print(round(area(drawing), 2))
 21.71
 ```
 
-**How to read this output:** `area` dispatched to a different implementation for each element type -- circle, rectangle, and (recursively) nested group -- summing to `3.14 + 6.0 + 12.57 = 21.71`. The key property is that adding a *new operation* over these shapes (say `perimeter` or `to_svg`) means writing one new `singledispatch` function and zero changes to `Circle`, `Rectangle`, or `Group`. This is the classic use for AST processing -- a compiler keeps a fixed node hierarchy but constantly adds passes (type-check, optimize, emit code) as separate visitors. The trade-off is the dual of the open/closed tension: Visitor makes adding *operations* easy but adding a new *type* hard (you must update every visitor). Reach for it only when types are stable and operations proliferate; if the reverse is true, ordinary polymorphism (a method per type) is the better fit.
+`area` dispatched to a different implementation for each element type -- circle, rectangle, and (recursively) nested group -- summing to `3.14 + 6.0 + 12.57 = 21.71`. The key property is that adding a *new operation* over these shapes (say `perimeter` or `to_svg`) means writing one new `singledispatch` function and zero changes to `Circle`, `Rectangle`, or `Group`. This is the classic use for AST processing -- a compiler keeps a fixed node hierarchy but constantly adds passes (type-check, optimize, emit code) as separate visitors. The trade-off is the dual of the open/closed tension: Visitor makes adding *operations* easy but adding a new *type* hard (you must update every visitor). Reach for it only when types are stable and operations proliferate; if the reverse is true, ordinary polymorphism (a method per type) is the better fit.
 
 ---
 
@@ -1953,7 +1954,7 @@ print(UserResponseDTO.from_entity(user))
 UserResponseDTO(id=1, email='a@b.com', role='admin')
 ```
 
-**How to read this output:** The DTO carried `id`, `email`, and a derived `role` -- and crucially, `password_hash` is *absent*. The boundary translation in `from_entity` is what guarantees that an internal field can never be serialized to a client by accident, no matter how the `User` entity grows later. The `is_admin` boolean was also reshaped into a `role` string, so the public contract is expressed in client-facing terms rather than mirroring the internal flag. In a Django/FastAPI app this role is played by DRF serializers and Pydantic models; the discipline they enforce -- explicitly listing output fields rather than dumping the model -- is precisely why "just return the ORM object" is a security and compatibility footgun.
+The DTO carried `id`, `email`, and a derived `role` -- and crucially, `password_hash` is *absent*. The boundary translation in `from_entity` is what guarantees that an internal field can never be serialized to a client by accident, no matter how the `User` entity grows later. The `is_admin` boolean was also reshaped into a `role` string, so the public contract is expressed in client-facing terms rather than mirroring the internal flag. In a Django/FastAPI app this role is played by DRF serializers and Pydantic models; the discipline they enforce -- explicitly listing output fields rather than dumping the model -- is precisely why "just return the ORM object" is a security and compatibility footgun.
 
 ---
 
@@ -2028,7 +2029,7 @@ print([c.name for c in customers if churn_risk.is_satisfied_by(c)])
 ['Bob']
 ```
 
-**How to read this output:** The two queries reused the *same* `IsActive` and `IsVip` building blocks, combined differently -- `active_vip` matched only Alice, while `churn_risk` (`~IsActive() & IsVip()`) surfaced Bob, the lapsed high-value customer. The win is single-definition rules: "what makes a VIP" lives in exactly one class, so a marketing query, a validation check, and a report all agree, and changing the threshold from 10 to 20 is a one-line edit instead of a hunt through the codebase. The trade-off is that an in-memory `is_satisfied_by` cannot run in the database; production implementations usually add a second method that translates the specification into a SQLAlchemy/Django `Q` expression so the same rule object can also build an efficient query.
+The two queries reused the *same* `IsActive` and `IsVip` building blocks, combined differently -- `active_vip` matched only Alice, while `churn_risk` (`~IsActive() & IsVip()`) surfaced Bob, the lapsed high-value customer. The win is single-definition rules: "what makes a VIP" lives in exactly one class, so a marketing query, a validation check, and a report all agree, and changing the threshold from 10 to 20 is a one-line edit instead of a hunt through the codebase. The trade-off is that an in-memory `is_satisfied_by` cannot run in the database; production implementations usually add a second method that translates the specification into a SQLAlchemy/Django `Q` expression so the same rule object can also build an efficient query.
 
 ---
 
@@ -2129,7 +2130,7 @@ consumed 1
 consumed 2
 ```
 
-**How to read this output:** All three items were *produced* before the first was *consumed* -- the queue absorbed the burst because the consumer is slower (`time.sleep`). That buffering is the entire value: a traffic spike fills the queue instead of overwhelming the slow downstream worker, and the producer is not blocked waiting for each item to finish processing. The `maxsize=5` is the safety valve -- once the buffer fills, `work.put()` blocks, applying *backpressure* to the producer rather than letting the queue grow unbounded and exhaust memory. This is exactly how Celery (broker between web workers and task workers), Kafka, and `asyncio.Queue`-based pipelines decouple request handling from background processing.
+All three items were *produced* before the first was *consumed* -- the queue absorbed the burst because the consumer is slower (`time.sleep`). That buffering is the entire value: a traffic spike fills the queue instead of overwhelming the slow downstream worker, and the producer is not blocked waiting for each item to finish processing. The `maxsize=5` is the safety valve -- once the buffer fills, `work.put()` blocks, applying *backpressure* to the producer rather than letting the queue grow unbounded and exhaust memory. This is exactly how Celery (broker between web workers and task workers), Kafka, and `asyncio.Queue`-based pipelines decouple request handling from background processing.
 
 ---
 
@@ -2165,7 +2166,7 @@ for r in results:
 200 OK /api/item/5
 ```
 
-**How to read this output:** Six tasks completed but only three ran at any instant -- `max_workers=3` caps concurrency. With six `0.1s` I/O-bound tasks across three workers, total wall time is roughly `2 x 0.1s = 0.2s` (two waves of three) instead of `6 x 0.1s = 0.6s` serial, yet you never opened six simultaneous connections. That bound is the production point: an unbounded "thread per task" approach will, under load, open thousands of connections and take down the very database or API you are calling. Note the GIL caveat -- a thread pool only speeds up *I/O-bound* work (network, disk) because the GIL is released during I/O; for CPU-bound work you need `ProcessPoolExecutor` instead.
+Six tasks completed but only three ran at any instant -- `max_workers=3` caps concurrency. With six `0.1s` I/O-bound tasks across three workers, total wall time is roughly `2 x 0.1s = 0.2s` (two waves of three) instead of `6 x 0.1s = 0.6s` serial, yet you never opened six simultaneous connections. That bound is the production point: an unbounded "thread per task" approach will, under load, open thousands of connections and take down the very database or API you are calling. Note the GIL caveat -- a thread pool only speeds up *I/O-bound* work (network, disk) because the GIL is released during I/O; for CPU-bound work you need `ProcessPoolExecutor` instead.
 
 ---
 
@@ -2197,7 +2198,7 @@ with ThreadPoolExecutor(max_workers=3) as pool:
 1^2 = 1
 ```
 
-**How to read this output:** The results arrive in *completion* order, not submission order (your exact ordering will vary run to run) -- `submit()` returned a Future instantly and `as_completed` surfaced each one the moment its thread finished. This is the production payoff: you fan out independent calls (query three services, hit several shards) concurrently and process whichever responds first, instead of blocking on them in a fixed sequence. `fut.result()` returns the value or *re-raises* any exception the worker hit, so error handling stays at the collection point rather than being swallowed in the worker thread.
+The results arrive in *completion* order, not submission order (your exact ordering will vary run to run) -- `submit()` returned a Future instantly and `as_completed` surfaced each one the moment its thread finished. This is the production payoff: you fan out independent calls (query three services, hit several shards) concurrently and process whichever responds first, instead of blocking on them in a fixed sequence. `fut.result()` returns the value or *re-raises* any exception the worker hit, so error handling stays at the collection point rather than being swallowed in the worker thread.
 
 ---
 
@@ -2266,7 +2267,7 @@ attempt 3: RuntimeError: Circuit OPEN -- failing fast
 attempt 4: RuntimeError: Circuit OPEN -- failing fast
 ```
 
-**How to read this output:** The first three attempts actually *called* the failing dependency (`ConnectionError`), but once the third failure tripped the threshold the circuit opened, and attempts 3 and 4 were rejected *instantly* with `Circuit OPEN -- failing fast` -- they never touched the dead backend. That instant rejection is the whole purpose: when a downstream is down, continuing to call it just ties up your threads and connection pool waiting for timeouts, which is how one failing dependency cascades into a full outage of the caller. After `reset_timeout`, the breaker would move to half-open and let one trial call probe whether the dependency recovered. Libraries like `pybreaker` and the retry library `tenacity` provide production-grade versions; pair a breaker with retries so retries stop hammering a dependency the breaker has already declared dead.
+The first three attempts actually *called* the failing dependency (`ConnectionError`), but once the third failure tripped the threshold the circuit opened, and attempts 3 and 4 were rejected *instantly* with `Circuit OPEN -- failing fast` -- they never touched the dead backend. That instant rejection is the whole purpose: when a downstream is down, continuing to call it just ties up your threads and connection pool waiting for timeouts, which is how one failing dependency cascades into a full outage of the caller. After `reset_timeout`, the breaker would move to half-open and let one trial call probe whether the dependency recovered. Libraries like `pybreaker` and the retry library `tenacity` provide production-grade versions; pair a breaker with retries so retries stop hammering a dependency the breaker has already declared dead.
 
 ---
 
@@ -2331,7 +2332,7 @@ attempt 1 failed (timeout); retrying in 0.74s
 attempt 2 failed (timeout); retrying in 2.18s
 ```
 
-**How to read this output:** Each retry waited longer than the last (the `base * 2**attempt` growth) and each delay was *randomized* within that window (full jitter) -- your exact numbers will differ every run. The growing delay protects a struggling dependency from being pounded while it tries to recover; the jitter is the subtle but critical part, because if a thousand clients all failed at the same instant and retried on the same fixed schedule, they would synchronize into repeated traffic spikes that re-overwhelm the service. AWS's published guidance and libraries like `tenacity` implement exactly this. Combine retries with a circuit breaker (stop retrying a dependency that is comprehensively down) and a timeout budget (so the total retry time stays bounded).
+Each retry waited longer than the last (the `base * 2**attempt` growth) and each delay was *randomized* within that window (full jitter) -- your exact numbers will differ every run. The growing delay protects a struggling dependency from being pounded while it tries to recover; the jitter is the subtle but critical part, because if a thousand clients all failed at the same instant and retried on the same fixed schedule, they would synchronize into repeated traffic spikes that re-overwhelm the service. AWS's published guidance and libraries like `tenacity` implement exactly this. Combine retries with a circuit breaker (stop retrying a dependency that is comprehensively down) and a timeout budget (so the total retry time stays bounded).
 
 ---
 
@@ -2339,34 +2340,17 @@ attempt 2 failed (timeout); retrying in 2.18s
 
 An operation is idempotent if performing it multiple times has the same effect as performing it once. This is the property that makes retries and at-least-once message delivery *safe* -- if a client retries a payment because the response was lost (but the charge actually succeeded), an idempotent endpoint recognizes the duplicate and returns the original result instead of charging again. The standard mechanism is an **idempotency key**: the client sends a unique key with the request, and the server records it; a second request with the same key returns the stored result rather than re-executing.
 
-```python
-class PaymentService:
-    def __init__(self):
-        self._processed: dict[str, dict] = {}   # idempotency_key -> result
+For the [bookstore lab](../../start.md), try this sequence after signing in. A key belongs to one buyer and one operation. An order accepts a single book ID.
 
-    def charge(self, idempotency_key: str, amount: float) -> dict:
-        if idempotency_key in self._processed:
-            print(f"duplicate {idempotency_key}: returning stored result")
-            return self._processed[idempotency_key]      # no second charge
-        result = {"status": "charged", "amount": amount, "txn": "txn_001"}
-        self._processed[idempotency_key] = result
-        print(f"charged {amount}")
-        return result
+| Request | Stored reservation | Remaining stock |
+|---|---|---|
+| Start with one copy | None | 1 |
+| Reserve book A with key K | Created | 0 |
+| Retry A with K after a timeout | Same ID | 0 |
+| Reserve B with K | Conflict, original unchanged | 0 for A |
+| Reserve A with a new key | Sold out | 0 |
 
-
-svc = PaymentService()
-print(svc.charge("key-abc", 50.0))
-print(svc.charge("key-abc", 50.0))   # client retried with the SAME key
-```
-
-```text
-charged 50.0
-{'status': 'charged', 'amount': 50.0, 'txn': 'txn_001'}
-duplicate key-abc: returning stored result
-{'status': 'charged', 'amount': 50.0, 'txn': 'txn_001'}
-```
-
-**How to read this output:** The amount was charged exactly once even though `charge` was called twice with the same key -- the second call short-circuited and returned the *stored* result (same `txn_001`). This is the production-critical guarantee: networks drop responses, so clients *will* retry, and at-least-once message brokers *will* redeliver; without an idempotency check those duplicates become double charges and duplicate orders. Other techniques achieve the same property: natural-key `INSERT ... ON CONFLICT DO NOTHING` upserts, a dedup table of processed message IDs (the inbox pattern in the Architectural Styles chapter), or designing the operation to be naturally idempotent (`SET status = 'shipped'` is idempotent; `balance = balance + 10` is not). In production the `_processed` map is a database table or Redis with a TTL, not an in-memory dict.
+An in-memory map cannot coordinate several workers or survive restart. Use the [atomic reservation implementation](../05-api-design/restful-apis.md#idempotency) to handle concurrent requests. For a remote charge persist the operation before contacting the provider. Reuse its key for each attempt and reconcile unknown outcomes before retrying.
 
 ---
 
@@ -2406,7 +2390,7 @@ node-A acquires: True
 node-B acquires: False
 ```
 
-**How to read this output:** Only `node-A` won the lease; `node-B` was refused because the lock is held and unexpired -- so a cron job guarded by this lease runs on exactly one node even though both are alive. The TTL is the safety mechanism that distinguishes a lease from a plain lock: if node-A crashes without releasing it, the `expires` timestamp lapses and node-B's next `try_acquire` succeeds, so leadership fails over automatically instead of being stuck forever on a dead node. Production systems use the atomic primitives that make this race-free -- Redis `SET NX PX`, etcd/ZooKeeper leases, Kubernetes `Lease` objects, or PostgreSQL advisory locks -- because the naive read-then-write shown here has a check-then-act race that a real distributed lock must close.
+Only `node-A` won the lease; `node-B` was refused because the lock is held and unexpired -- so a cron job guarded by this lease runs on exactly one node even though both are alive. The TTL is the safety mechanism that distinguishes a lease from a plain lock: if node-A crashes without releasing it, the `expires` timestamp lapses and node-B's next `try_acquire` succeeds, so leadership fails over automatically instead of being stuck forever on a dead node. Production systems use the atomic primitives that make this race-free -- Redis `SET NX PX`, etcd/ZooKeeper leases, Kubernetes `Lease` objects, or PostgreSQL advisory locks -- because the naive read-then-write shown here has a check-then-act race that a real distributed lock must close.
 
 > **Key Takeaway:** Reliability patterns assume failure is normal. Bound everything -- worker pools, queues (backpressure), retries (caps + timeout budgets). Fail fast on dead dependencies (circuit breaker) and isolate them (bulkhead) so one failure does not cascade. Make operations idempotent so retries and redeliveries are safe, and use leases when exactly one instance must act. These patterns are what separate a system that degrades gracefully from one that collapses under its first dependency failure.
 
@@ -2419,5 +2403,7 @@ The behavioral patterns carried the most weight for backend work: Observer decou
 Patterns operate inside a process or between a handful of components. The next question is the shape of the whole system — and that is the subject of 3.3 Architectural Styles.
 
 *Last reviewed: 2026-06-08*
+
+[← 3.1 Design Principles](design-principles.md)
 
 **Next:** [3.3 Architectural Styles](architectural-styles.md)

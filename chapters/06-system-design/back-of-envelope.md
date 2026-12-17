@@ -230,4 +230,6 @@ Two of those walkthroughs leaned on a cache to absorb most of the load; the next
 
 *Last reviewed: 2026-06-08*
 
+[← 6.3 Real-World System Design Examples](real-world-examples.md)
+
 **Next:** [6.5 Caching & CDN Deep-Dive](caching-and-cdn.md)

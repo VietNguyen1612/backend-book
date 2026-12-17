@@ -27,4 +27,6 @@ Use `explain()` on the lazy frame to check where selection and filtering occur, 
 
 *Last reviewed: 2026-12-17*
 
+[← 13.4 Vectorization](vectorization.md)
+
 **Next:** [13.6 Apache Arrow & Parquet](apache-arrow-parquet.md)

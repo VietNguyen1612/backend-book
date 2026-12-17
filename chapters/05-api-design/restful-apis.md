@@ -12,7 +12,7 @@ We proceed in three steps. *REST Principles* covers the foundations -- resources
 
 REST is less a protocol than a set of constraints layered on top of HTTP, and most of its practical value comes from a handful of them: name things with URIs, act on them with the standard HTTP methods, and report outcomes with status codes. We start with the first of these, because everything else in this section builds on how resources are identified.
 
-**Resources Identified by URIs**
+### Resources Identified by URIs
 
 REST (Representational State Transfer) is an architectural style that models everything as a *resource*. Each resource is identified by a URI (Uniform Resource Identifier), and the URI should use nouns, not verbs. The resource name describes *what* you are accessing, while the HTTP method describes *what you are doing* to it.
 
@@ -36,24 +36,24 @@ DELETE /users/123       # Delete user 123
 
 Collections are represented by the plural noun (`/users`), and individual items are addressed by appending an identifier (`/users/123`). Nested resources model relationships: `/users/123/orders` returns orders belonging to user 123.
 
-Here is a minimal FastAPI application that demonstrates these principles:
+**Runnable demo.** Install the [test dependencies](../../start.md) and `uvicorn`, save this as `app.py` in a scratch directory and run `uvicorn app:app`. The bookstore uses Django. This separate FastAPI example shows what a framework does at the HTTP boundary.
 
 ```python
 # app.py -- FastAPI REST resource example
 from fastapi import FastAPI, HTTPException, status
-from pydantic import BaseModel, EmailStr
-from typing import Optional
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 app = FastAPI(title="User API", version="1.0.0")
 
 # --- Models ---
 class UserCreate(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     email: EmailStr
 
 class UserUpdate(BaseModel):
-    name: Optional[str] = None
-    email: Optional[EmailStr] = None
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    email: EmailStr | None = None
 
 class UserOut(BaseModel):
     id: int
@@ -94,10 +94,12 @@ def replace_user(user_id: int, user: UserCreate):
 def update_user(user_id: int, user: UserUpdate):
     if user_id not in _db:
         raise HTTPException(status_code=404, detail="User not found")
-    stored = _db[user_id]
-    for key, value in user.model_dump(exclude_unset=True).items():
-        stored[key] = value
-    return stored
+    changes = user.model_dump(exclude_unset=True)
+    if any(value is None for value in changes.values()):
+        raise HTTPException(422, "Fields cannot be null")
+    candidate = UserOut.model_validate({**_db[user_id], **changes})
+    _db[user_id] = candidate.model_dump()
+    return candidate
 
 @app.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(user_id: int):
@@ -106,11 +108,13 @@ def delete_user(user_id: int):
     del _db[user_id]
 ```
 
-The equivalent in Django REST Framework:
+Try `PATCH /users/1` with `{"name": null}` after creating a user. Expect 422 and an unchanged record. Omit `name` to leave it alone. The in-memory dictionary is for sequential local requests only. Concurrent requests need database constraints and transactions. Never publish this open demo with real user data.
+
+The equivalent routing pattern in Django REST Framework, assuming a custom User model and staff-only administration:
 
 ```python
 # views.py -- Django REST Framework example
-from rest_framework import viewsets, serializers, status
+from rest_framework import viewsets, serializers, permissions
 from rest_framework.response import Response
 from .models import User
 
@@ -124,6 +128,7 @@ class UserViewSet(viewsets.ModelViewSet):
     ModelViewSet automatically provides list, create,
     retrieve, update, partial_update, and destroy actions.
     """
+    permission_classes = [permissions.IsAdminUser]
     queryset = User.objects.all()
     serializer_class = UserSerializer
 
@@ -136,9 +141,9 @@ router.register(r"users", UserViewSet)
 urlpatterns = router.urls
 ```
 
-**HTTP Methods as Verbs**
+### HTTP Methods as Verbs
 
-Each HTTP method carries specific semantics. Understanding idempotency (whether repeating the same request produces the same result) is essential for building reliable APIs:
+Each HTTP method carries specific semantics. Understanding idempotency (whether repeating a request has the same intended effect on server state) is essential for building reliable APIs:
 
 | Method  | Purpose         | Idempotent | Safe | Request Body |
 |---------|-----------------|------------|------|--------------|
@@ -152,9 +157,13 @@ Each HTTP method carries specific semantics. Understanding idempotency (whether 
 
 *PATCH can be made idempotent depending on how the patch document is structured (e.g., JSON Merge Patch is idempotent, while JSON Patch may not be).
 
-Example curl requests illustrating each method:
+Start with an empty store. Run the commands in sequence.
 
 ```bash
+curl -X POST http://localhost:8000/users \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Alice", "email": "alice@example.com"}'
+
 # GET -- retrieve a user
 curl -X GET http://localhost:8000/users/1 \
   -H "Accept: application/json"
@@ -192,7 +201,7 @@ curl -X DELETE http://localhost:8000/users/2
 # Response: 204 No Content
 ```
 
-**Status Codes**
+### Status Codes
 
 HTTP status codes communicate the outcome of a request. They are grouped by category, and choosing the correct code is critical for client-side error handling:
 
@@ -225,7 +234,7 @@ HTTP status codes communicate the outcome of a request. They are grouped by cate
 - **502 Bad Gateway** -- Upstream server returned an invalid response.
 - **503 Service Unavailable** -- Server overloaded or down for maintenance. Should include `Retry-After` header.
 
-**HATEOAS (Hypermedia as the Engine of Application State)**
+### HATEOAS (Hypermedia as the Engine of Application State)
 
 HATEOAS is the constraint that responses should include hyperlinks to related resources and available actions. This allows clients to navigate the API without hardcoding URLs. In theory, a client only needs to know the entry point, and the API guides it from there.
 
@@ -245,7 +254,7 @@ HATEOAS is the constraint that responses should include hyperlinks to related re
 
 While HATEOAS is part of the formal REST definition (as described by Roy Fielding), it is rarely implemented fully in practice. Most real-world APIs settle for "pragmatic REST" -- well-designed URIs and HTTP methods without full hypermedia controls. If you do implement it, consider established formats like HAL (Hypertext Application Language) or JSON:API.
 
-**Richardson Maturity Model**
+### Richardson Maturity Model
 
 The Richardson Maturity Model is a four-level scale (Leonard Richardson) that grades how "RESTful" an API actually is. It is the standard interview framing for "what makes an API REST?" and maps the constraints above onto increasing levels of maturity.
 
@@ -262,9 +271,9 @@ Level 2:  GET  /users/42  -> 200      (URIs + verbs + status codes)
 Level 3:  GET  /users/42  -> 200 + _links: {orders, deactivate, ...}
 ```
 
-**How to read this output:** the jump that actually matters in practice is Level 1 -> Level 2 -- that is the line between an RPC-over-HTTP service and a real REST API, because only Level 2 lets the HTTP infrastructure (caches, proxies, retries on idempotent verbs) do its job. Level 3 is desirable but optional; saying "most production APIs are pragmatic Level 2" is the correct, senior answer in an interview, not a confession of cutting corners.
+Level 2 uses standard HTTP methods and status codes. Level 3 adds links that tell a client which transitions are available.
 
-**Content Negotiation**
+### Content Negotiation
 
 Content negotiation lets a single resource be served in different *representations* -- formats, encodings, languages, or API versions -- chosen by request headers rather than separate URLs. The client states its preferences and the server picks the best match it can produce.
 
@@ -294,7 +303,7 @@ Vary: Accept, Accept-Encoding
 
 The principles above tell you what a well-formed REST API looks like; they say little about the decisions that consume most of your design time in practice. How do you evolve the API without breaking existing clients? How do you return a million-row collection? What does an error look like? This section works through those recurring questions, starting with the one that determines how much freedom you have to answer all the others: versioning.
 
-**Versioning**
+### Versioning
 
 APIs evolve over time, and breaking changes are inevitable. Versioning strategies let you introduce new behavior without disrupting existing clients. The three most common approaches are:
 
@@ -343,7 +352,7 @@ app.include_router(v1_router)
 app.include_router(v2_router)
 ```
 
-**Pagination**
+### Pagination
 
 Returning all records in a single response is impractical for large datasets. There are three main pagination strategies, each with different trade-offs:
 
@@ -402,13 +411,13 @@ Running that query against a populated table returns something like:
 (20 rows)
 ```
 
-**How to read this output:** Notice there is no `OFFSET` — the `WHERE id > 100` predicate jumps straight to the right slice using the primary-key index, so the database reads ~20 rows instead of scanning the 100 it would skip with `OFFSET 100`. That difference is invisible at this scale but becomes the gap between a 5ms and a multi-second query at page 50,000, which is exactly the "deep pagination" failure interviewers probe and that takes down production list endpoints on large tables.
+Notice there is no `OFFSET` — the `WHERE id > 100` predicate jumps straight to the right slice using the primary-key index, so the database reads ~20 rows instead of scanning the 100 it would skip with `OFFSET 100`. That difference is invisible at this scale but becomes the gap between a 5ms and a multi-second query at page 50,000, which is exactly the "deep pagination" failure interviewers probe and that takes down production list endpoints on large tables.
 
 FastAPI implementation of cursor-based pagination:
 
 ```python
 import base64, json
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, HTTPException, Query
 from typing import Optional
 
 app = FastAPI()
@@ -420,8 +429,16 @@ def list_users(
 ):
     # Decode cursor
     after_id = 0
-    if cursor:
-        after_id = json.loads(base64.b64decode(cursor))["id"]
+    if cursor is not None:
+        try:
+            if len(cursor) > 128:
+                raise ValueError
+            raw = base64.b64decode(cursor.encode("ascii"), altchars=b"-_", validate=True)
+            after_id = json.loads(raw)["id"]
+            if type(after_id) is not int or not 0 < after_id < 2**63:
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(400, "Invalid cursor")
 
     # Query database (pseudo-code)
     # users = db.execute(
@@ -429,14 +446,14 @@ def list_users(
     #     {"after": after_id, "lim": limit + 1},
     # )
     users = [{"id": after_id + i, "name": f"User {after_id + i}"}
-             for i in range(1, limit + 2)]  # demo data
+             for i in range(1, min(limit + 1, 5 - after_id) + 1)]
 
     has_more = len(users) > limit
     users = users[:limit]
 
     next_cursor = None
     if has_more and users:
-        next_cursor = base64.b64encode(
+        next_cursor = base64.urlsafe_b64encode(
             json.dumps({"id": users[-1]["id"]}).encode()
         ).decode()
 
@@ -465,11 +482,11 @@ Calling the endpoint with no cursor (`GET /api/v1/users?limit=3`) returns:
 }
 ```
 
-**How to read this output:** The handler deliberately asks the database for `limit + 1` rows; if it gets back more than `limit`, it knows there is at least one more page, sets `has_more: true`, and trims the extra row before responding. That is why you get a `next_cursor` here — it is the base64 encoding of `{"id": 3}`, the id of the last row actually returned. The client treats it as opaque and simply echoes it back on the next call (`?cursor=eyJpZCI6IDN9`); it should never decode or fabricate it. This "fetch one extra to detect more" trick avoids a second `COUNT(*)` query just to compute `has_more`, which matters because `COUNT(*)` on a large table is itself a slow scan.
+The handler reads one extra row to detect a next page. Repeat the request with `?limit=3&cursor=eyJpZCI6IDN9` to get users 4 and 5, `has_more: false` and a null cursor. An invalid cursor returns 400. Base64 gives no access control. Apply authorization filters on every page.
 
 > **Common pitfall:** Cursor pagination assumes a stable, unique sort key. If you paginate on a non-unique column (e.g. `created_at` with duplicate timestamps), rows sharing the boundary value get skipped or repeated across pages. Always include a tiebreaker like `(created_at, id)` in both the `ORDER BY` and the cursor.
 
-**Filtering and Sorting**
+### Filtering and Sorting
 
 A well-designed API allows clients to filter, sort, and select only the fields they need. This reduces payload size and eliminates the need for custom endpoints.
 
@@ -537,11 +554,11 @@ For the request `GET /api/v1/users?status=active&sort=-created_at&fields=id,name
 }
 ```
 
-**How to read this output:** Only `id` and `name` survive because `fields=id,name` drove the sparse-fieldset filter — `email`, `status`, and `created_at` were dropped during serialization even though the row carries them. The detail that matters for production and interviews is the `allowed = {"created_at", "name", "email"}` allowlist guarding the `ORDER BY`: because `column` is interpolated directly into the SQL string (it cannot be a bound parameter — you cannot parameterize a column name), an attacker passing `sort=-(SELECT ...)` would otherwise inject. Checking the column against a fixed set before f-stringing it is what makes this safe.
+Only `id` and `name` survive because `fields=id,name` drove the sparse-fieldset filter — `email`, `status`, and `created_at` were dropped during serialization even though the row carries them. The detail that matters for production and interviews is the `allowed = {"created_at", "name", "email"}` allowlist guarding the `ORDER BY`: because `column` is interpolated directly into the SQL string (it cannot be a bound parameter — you cannot parameterize a column name), an attacker passing `sort=-(SELECT ...)` would otherwise inject. Checking the column against a fixed set before f-stringing it is what makes this safe.
 
 > **Common pitfall:** Filter and sort values can usually be bound as query parameters, but identifiers (column and table names) cannot. Reviewers should treat any f-string or concatenation that places user input into a SQL identifier position as a SQL-injection finding unless it is gated by an allowlist exactly like the one above.
 
-**Error Format**
+### Error Format
 
 A consistent error response structure across every endpoint makes client-side error handling predictable and debuggable. Every error response should include a machine-readable code, a human-readable message, and -- for validation errors -- a list of per-field details.
 
@@ -613,75 +630,56 @@ async def app_error_handler(request: Request, exc: AppError):
     )
 ```
 
-**Idempotency**
+### Idempotency
 
-Idempotency means that making the same request multiple times produces the same result as making it once. GET, PUT, and DELETE are naturally idempotent, but POST is not. For operations that must not be duplicated (such as charging a credit card), the client sends an `Idempotency-Key` header with a unique value. The server stores the result keyed by that value, and if the same key is sent again, it returns the stored result without re-executing the operation.
+An operation is idempotent when repeating the request has the same intended effect on server state as performing it once. Deleting review 42 can return 204 and then 404. Both requests leave it deleted.
 
-```bash
-# Client sends a unique key with the payment request
-curl -X POST http://localhost:8000/api/v1/payments \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000" \
-  -d '{"amount": 99.99, "currency": "USD", "recipient": "merchant_42"}'
+### A retry that reserves one copy
 
-# If the network fails and the client retries with the same key,
-# the server returns the original response without charging again.
+Suppose you reserve the final copy and the response gets lost. How can you safely retry a POST? Send the same `Idempotency-Key` and book ID. Authenticate and authorize every request before looking up prior work.
+
+```http
+POST /api/reservations/ HTTP/1.1
+Content-Type: application/json
+Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000
+
+{"book": 42}
 ```
 
-A simple implementation using Redis:
+The [bookstore project](../../start.md) uses a dedicated Reservation table, so the operation is implicit. A database uniqueness constraint on `(buyer, key)` elects one writer. The book ID is the entire meaningful input for a one-copy reservation. Changed input gets 409. For larger requests store a fingerprint of the validated, normalized fields.
 
 ```python
-import json, hashlib
-from fastapi import FastAPI, Request, Response, HTTPException
-from starlette.middleware.base import BaseHTTPMiddleware
-import redis
+class Conflict(Exception):
+    pass
 
-app = FastAPI()
-r = redis.Redis()
 
-class IdempotencyMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        if request.method != "POST":
-            return await call_next(request)
-
-        idem_key = request.headers.get("Idempotency-Key")
-        if not idem_key:
-            return await call_next(request)
-
-        cache_key = f"idempotency:{idem_key}"
-
-        # Check for cached response
-        cached = r.get(cache_key)
-        if cached:
-            data = json.loads(cached)
-            return Response(
-                content=data["body"],
-                status_code=data["status"],
-                media_type="application/json",
-            )
-
-        # Execute the request
-        response = await call_next(request)
-
-        # Cache the response for 24 hours
-        body = b""
-        async for chunk in response.body_iterator:
-            body += chunk
-        r.setex(cache_key, 86400, json.dumps({
-            "status": response.status_code,
-            "body": body.decode(),
-        }))
-
-        return Response(
-            content=body,
-            status_code=response.status_code,
-            media_type="application/json",
-        )
-
-app.add_middleware(IdempotencyMiddleware)
+@transaction.atomic
+def reserve(buyer, key, book):
+    reservation, created = Reservation.objects.get_or_create(
+        buyer=buyer, key=key, defaults={"book": book}
+    )
+    if reservation.book_id != book.pk:
+        raise Conflict("Key already used for a different book")
+    if created:
+        current = Book.objects.select_for_update().get(pk=book.pk)
+        if current.stock == 0:
+            raise Conflict("Sold out")
+        current.stock -= 1
+        current.save(update_fields=["stock"])
+    return reservation
 ```
 
-**Rate Limiting**
+| Request A | Concurrent retry B |
+|---|---|
+| Inserts the reservation | Waits on the same unique key |
+| Locks the book and updates stock | Still waiting |
+| Commits | Reads the committed reservation and returns its ID |
+
+At PostgreSQL Read Committed, if A rolls back, B can insert instead. Both successful responses have the same 201 body. A failed transaction leaves no reservation. Reject missing keys and retain successful records through the retry window.
+
+**External payments need another step.** A database rollback cannot undo a remote charge. Persist a pending operation and outbox entry together. A worker sends the same provider idempotency key on retries. After a timeout reconcile the provider status before charging again, especially after its key retention window. Store the final outcome and replay it only to the authorized caller. Test a crash after provider success but before local commit.
+
+### Rate Limiting
 
 Rate limiting protects your API from abuse and ensures fair usage across clients. The server should communicate rate limit status through standard headers so clients can self-regulate:
 
@@ -709,51 +707,63 @@ X-RateLimit-Reset: 1711324800
 }
 ```
 
-A token-bucket rate limiter with FastAPI using Redis:
+A fixed window counts requests in a time interval. Use the window number in the key so a request never extends the interval. Redis executes the increment and cleanup expiry together. The returned count decides admission. In middleware return the error response directly.
 
 ```python
-import time, redis
-from fastapi import FastAPI, Request, HTTPException
+# limiter.py
+import os
+import time
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
 
-app = FastAPI()
-r = redis.Redis()
+@asynccontextmanager
+async def lifespan(app):
+    async with Redis.from_url(os.environ["REDIS_URL"]) as client:
+        app.state.redis = client
+        yield
 
-RATE_LIMIT = 100       # requests per window
-WINDOW_SECONDS = 3600  # 1 hour
+app = FastAPI(lifespan=lifespan)
+LIMIT, WINDOW = 100, 3600
 
 @app.middleware("http")
-async def rate_limit_middleware(request: Request, call_next):
-    client_ip = request.client.host
-    key = f"ratelimit:{client_ip}"
-    current = r.get(key)
+async def rate_limit(request: Request, call_next):
+    ip = request.client.host if request.client else "unknown"
+    now = int(time.time())
+    window = now // WINDOW
+    reset = (window + 1) * WINDOW
+    key = f"limit:{ip}:{window}"
+    try:
+        async with request.app.state.redis.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, WINDOW + 1)
+            count, _ = await pipe.execute()
+    except RedisError:
+        return JSONResponse({"detail": "Limiter unavailable"}, status_code=503)
 
-    if current and int(current) >= RATE_LIMIT:
-        ttl = r.ttl(key)
-        raise HTTPException(
-            status_code=429,
-            detail="Rate limit exceeded",
-            headers={
-                "Retry-After": str(ttl),
-                "X-RateLimit-Limit": str(RATE_LIMIT),
-                "X-RateLimit-Remaining": "0",
-                "X-RateLimit-Reset": str(int(time.time()) + ttl),
-            },
-        )
-
-    pipe = r.pipeline()
-    pipe.incr(key)
-    pipe.expire(key, WINDOW_SECONDS)
-    result = pipe.execute()
-    count = result[0]
-
+    headers = {
+        "X-RateLimit-Limit": str(LIMIT),
+        "X-RateLimit-Remaining": str(max(0, LIMIT - count)),
+        "X-RateLimit-Reset": str(reset),
+    }
+    if count > LIMIT:
+        headers["Retry-After"] = str(reset - now)
+        return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429,
+                            headers=headers)
     response = await call_next(request)
-    response.headers["X-RateLimit-Limit"] = str(RATE_LIMIT)
-    response.headers["X-RateLimit-Remaining"] = str(max(0, RATE_LIMIT - count))
-    response.headers["X-RateLimit-Reset"] = str(int(time.time()) + r.ttl(key))
+    response.headers.update(headers)
     return response
+
+@app.get("/")
+def index():
+    return {"ok": True}
 ```
 
-**Bulk Operations**
+One hundred requests immediately before the boundary and another hundred after it can pass. Compare this with the [token bucket in Chapter 6](../06-system-design/real-world-examples.md). Synchronize worker clocks, trust forwarded addresses only from configured proxies and use verified account IDs for account quotas. This example fails closed during Redis outages. Choose that behavior per endpoint.
+
+### Bulk Operations
 
 For batch workloads (importing data, updating many records at once), individual requests per item cause excessive HTTP overhead. A bulk endpoint accepts an array of items and returns per-item results, including partial success handling:
 
@@ -790,7 +800,7 @@ Response with partial success (overall HTTP 207 Multi-Status or 200):
 
 Conventions like the ones above only pay off if clients can discover them, and an API contract that lives in tribal knowledge or a stale wiki page will be violated by both sides. This final section covers how to express the contract in a machine-readable form and keep it honest as the implementation changes.
 
-**OpenAPI (Swagger)**
+### OpenAPI (Swagger)
 
 OpenAPI is the industry-standard specification for describing REST APIs in a machine-readable format (YAML or JSON). From a single specification file, you can auto-generate interactive documentation (Swagger UI, ReDoc), client SDKs in dozens of languages, server stubs, and test suites.
 
@@ -862,9 +872,9 @@ Fetching `GET /openapi.json` returns the machine-readable contract FastAPI deriv
 }
 ```
 
-**How to read this output:** Nothing here was hand-written — the `summary`, `tags`, and `201` came from the decorator arguments, while the `UserCreate` schema (including `format: "email"` and the `required` list) was reflected out of the Pydantic model and `EmailStr` type. This is why FastAPI's docs cannot drift from the code: the spec *is* the code, re-derived on every boot. The same `$ref`-based schema is what client-SDK generators and contract-testing tools consume, so accurate type annotations directly buy you accurate generated clients.
+Nothing here was hand-written — the `summary`, `tags`, and `201` came from the decorator arguments, while the `UserCreate` schema (including `format: "email"` and the `required` list) was reflected out of the Pydantic model and `EmailStr` type. This is why FastAPI's docs cannot drift from the code: the spec *is* the code, re-derived on every boot. The same `$ref`-based schema is what client-SDK generators and contract-testing tools consume, so accurate type annotations directly buy you accurate generated clients.
 
-**Design-First Approach**
+### Design-First Approach
 
 In a design-first workflow, you write the OpenAPI specification before any implementation code. This spec becomes the contract between frontend and backend teams. Both sides can work in parallel: the frontend team builds against mock data generated from the spec, while the backend team implements the actual logic.
 
@@ -878,7 +888,7 @@ The workflow looks like this:
 
 Tools like `openapi-generator`, Prism (mock server), and Schemathesis (property-based testing against the spec) support this workflow.
 
-**Living Documentation**
+### Living Documentation
 
 Documentation that drifts from the actual implementation is worse than no documentation -- it misleads consumers. Keep docs synchronized with code by:
 
@@ -902,5 +912,7 @@ From those principles we derived the recurring design decisions:
 Finally, the contract should live in an OpenAPI specification -- generated from code or written design-first -- and be enforced by contract tests in CI, because documentation that drifts from the implementation is worse than none. REST is the default choice for public HTTP APIs, but it is not the only one; the next section, 5.2 Beyond REST, examines the alternatives -- and when they are the better fit.
 
 *Last reviewed: 2026-06-08*
+
+[← 4.3 Data Management](../04-databases-and-data/data-management.md)
 
 **Next:** [5.2 Beyond REST](beyond-rest.md)

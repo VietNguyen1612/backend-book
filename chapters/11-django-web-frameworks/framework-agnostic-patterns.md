@@ -143,18 +143,10 @@ class ReviewSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Rating must be between 1 and 5.")
         return value
 
-    def validate(self, attrs):
-        """Object-level validation: check cross-field constraints."""
-        if len(attrs.get("text", "")) < 20:
-            raise serializers.ValidationError({
-                "text": "Review text must be at least 20 characters long."
-            })
-        return attrs
-
-    def create(self, validated_data):
-        """Set the author from the request context."""
-        validated_data["author"] = self.context["request"].user
-        return super().create(validated_data)
+    def validate_text(self, value):
+        if len(value) < 20:
+            raise serializers.ValidationError("Review text must be at least 20 characters long.")
+        return value
 
 
 class BookListSerializer(serializers.ModelSerializer):
@@ -215,6 +207,7 @@ class BookPagination(PageNumberPagination):
 
 
 class BookListCreateView(generics.ListCreateAPIView):
+    permission_classes = [permissions.IsAdminUser]
     pagination_class = BookPagination
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ["genre", "is_available"]
@@ -238,6 +231,7 @@ class BookListCreateView(generics.ListCreateAPIView):
 
 
 class BookDetailView(generics.RetrieveUpdateDestroyAPIView):
+    permission_classes = [permissions.IsAdminUser]
     serializer_class = BookDetailSerializer
 
     def get_queryset(self):
@@ -256,10 +250,8 @@ class ReviewCreateView(generics.CreateAPIView):
     serializer_class = ReviewSerializer
     permission_classes = [permissions.IsAuthenticated]
 
-    def get_serializer_context(self):
-        context = super().get_serializer_context()
-        context["request"] = self.request
-        return context
+    def perform_create(self, serializer):
+        serializer.save(author=self.request.user)
 ```
 
 When a client POSTs data that violates these rules, the serializer's `.is_valid()` returns `False` and DRF turns the collected errors into a `400 Bad Request` with a structured body. Posting a review with a too-short text and an out-of-range rating returns:
@@ -274,7 +266,7 @@ Content-Type: application/json
 }
 ```
 
-**How to read this output:** Errors come back keyed by field name, with a list of messages per field -- this is the contract a frontend relies on to highlight the offending inputs, and it is why you raise `ValidationError` rather than returning a plain string. Note both a field-level error (`validate_rating`) and an object-level error (`validate`, raised as a dict) appear together: DRF accumulates every validation failure in one pass instead of stopping at the first, so the user fixes everything in a single round-trip. The 400 status (not 500) signals "the client sent bad data," keeping invalid input from ever reaching your business logic or database.
+Both errors come from field validators. DRF collects the field errors before it runs object-level `validate()`. A failed field check skips object-level validation. On a partial update, omitted fields keep their current values. A rating-only PATCH should therefore leave valid text alone.
 
 **FastAPI equivalent for comparison:**
 
@@ -344,7 +336,7 @@ class BookViewSet(viewsets.ModelViewSet):
     Provides list, create, retrieve, update, partial_update, and destroy
     for Book -- all from one class.
     """
-    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    permission_classes = [permissions.IsAdminUser]
 
     def get_queryset(self):
         return (
@@ -396,7 +388,7 @@ class IsAuthorOrReadOnly(permissions.BasePermission):
 
 ```python
 # books/viewsets.py
-from rest_framework import viewsets
+from rest_framework import viewsets, permissions
 from .permissions import IsAuthorOrReadOnly
 from .models import Review
 from .serializers import ReviewSerializer
@@ -404,11 +396,13 @@ from .serializers import ReviewSerializer
 
 class ReviewViewSet(viewsets.ModelViewSet):
     serializer_class = ReviewSerializer
-    permission_classes = [IsAuthorOrReadOnly]
+    permission_classes = [permissions.IsAuthenticatedOrReadOnly, IsAuthorOrReadOnly]
+
+    def perform_create(self, serializer):
+        serializer.save(author=self.request.user)
 
     def get_queryset(self):
-        # Defense in depth: also scope the queryset so non-owners cannot even
-        # see objects that are not theirs where appropriate.
+        # Reviews in this catalog are public.
         return Review.objects.select_related("author", "book")
 ```
 
@@ -421,7 +415,7 @@ Content-Type: application/json
 {"detail": "You do not have permission to perform this action."}
 ```
 
-**How to read this output:** The `403` (not `404` or `200`) is DRF reporting that authentication succeeded but authorization failed at the object level -- exactly the wall that stops IDOR. The subtle point: `has_object_permission` only runs for views that call `self.get_object()` (detail and write actions on generics/viewsets), so it does **not** filter list endpoints. For lists you must additionally scope `get_queryset()` to the requesting user, or one user's objects will appear in another's list even though they cannot edit them. Some teams deliberately return `404` instead of `403` to avoid revealing that the object exists at all.
+DRF checks object permissions when fetching a detail object. Creation has no existing object, so require authentication at the view and assign the owner on the server. The list endpoint does not run per-object checks. For private reviews restrict the queryset with `.filter(author=self.request.user)` and require authentication for reads too. The [project](../../start.md) also handles duplicate submissions.
 
 ### Throttling
 
@@ -464,7 +458,7 @@ Content-Type: application/json
 {"detail": "Request was throttled. Expected available in 3600 seconds."}
 ```
 
-**How to read this output:** The `429` status and `Retry-After` header are the standard contract a well-behaved client uses to back off rather than hammering the server. DRF's default throttles track counts in the cache (Redis in production), so throttling state is shared across all your workers -- a per-process counter would let a client multiply its quota by your worker count. Apply a tight scoped throttle (like `5/min`) to login and password-reset endpoints specifically, since the global `user`/`anon` rates are far too generous to stop credential brute-forcing.
+The `429` status and `Retry-After` header are the standard contract a well-behaved client uses to back off rather than hammering the server. DRF's default throttles track counts in the cache (Redis in production), so throttling state is shared across all your workers -- a per-process counter would let a client multiply its quota by your worker count. Apply a tight scoped throttle (like `5/min`) to login and password-reset endpoints specifically, since the global `user`/`anon` rates are far too generous to stop credential brute-forcing.
 
 ### Cursor Pagination for Large, Changing Datasets
 
@@ -491,7 +485,7 @@ A cursor-paginated response returns opaque `next`/`previous` URLs instead of pag
 }
 ```
 
-**How to read this output:** The `cursor` value is an opaque, base64-encoded pointer to a position in the ordering (here, a `created_at` timestamp), not a page index -- which is why the client must follow the `next` URL rather than constructing `?page=N` itself. Because the query becomes `WHERE created_at < <last_seen>` instead of `LIMIT 25 OFFSET 5000`, it stays fast at any depth (it uses the index instead of scanning and discarding skipped rows) and is immune to rows shifting between requests. The trade-offs: you cannot jump to an arbitrary page or show a total count, and the ordering field must be effectively unique and indexed. Use cursor pagination for large, append-heavy feeds (activity streams, logs, infinite scroll); page-number pagination is fine for small, stable result sets where users want to jump around.
+The `cursor` value is an opaque, base64-encoded pointer to a position in the ordering (here, a `created_at` timestamp), not a page index -- which is why the client must follow the `next` URL rather than constructing `?page=N` itself. Because the query becomes `WHERE created_at < <last_seen>` instead of `LIMIT 25 OFFSET 5000`, it stays fast at any depth (it uses the index instead of scanning and discarding skipped rows) and is immune to rows shifting between requests. The trade-offs: you cannot jump to an arbitrary page or show a total count, and the ordering field must be effectively unique and indexed. Use cursor pagination for large, append-heavy feeds (activity streams, logs, infinite scroll); page-number pagination is fine for small, stable result sets where users want to jump around.
 
 ### OpenAPI Schema Generation with drf-spectacular
 
@@ -596,12 +590,12 @@ logger = logging.getLogger(__name__)
 )
 def send_review_notification(self, book_id, reviewer_username, rating):
     """
-    Send an email notification to the book's author when a new review is posted.
+    Notify the bookstore review desk after a new review.
 
     Design notes:
     - We pass primitive values (IDs, strings), not model instances, because
       task arguments must be JSON-serializable.
-    - The task is idempotent: sending the same notification twice is harmless.
+    - Email can be delivered twice after a timeout or worker crash.
     - We use bind=True to access self for retries.
     """
     from books.models import Book  # import inside the task to avoid circular imports
@@ -620,7 +614,7 @@ def send_review_notification(self, book_id, reviewer_username, rating):
                 f"on your book '{book.title}'."
             ),
             from_email=settings.DEFAULT_FROM_EMAIL,
-            recipient_list=[book.author.email] if hasattr(book.author, 'email') else [],
+            recipient_list=[settings.REVIEW_DESK_EMAIL],  # configure a verified mailbox
             fail_silently=False,
         )
         logger.info("Notification sent for book %s", book_id)
@@ -648,11 +642,13 @@ def generate_daily_report():
         avg_rating=Avg("rating"),
     )
 
+    average = review_stats["avg_rating"]
+    display_rating = "n/a" if average is None else f"{average:.1f}"
     report = (
         f"Daily Report for {yesterday}\n"
         f"New books: {new_books}\n"
         f"New reviews: {review_stats['count']}\n"
-        f"Average rating: {review_stats['avg_rating']:.1f}\n"
+        f"Average rating: {display_rating}\n"
     )
     logger.info(report)
     # Could also save to a file, send to Slack, etc.
@@ -740,7 +736,7 @@ Each of these enqueue calls returns immediately -- it does not wait for the work
 'PENDING'
 ```
 
-**How to read this output:** `.delay()` returns an `AsyncResult` whose UUID is the task's handle in the result backend -- this is the value you persist if you later need to poll status or fetch the return value. The status is `PENDING` immediately because the producer only wrote a message to the broker; an actual worker has to consume and run it before the status flips to `STARTED` then `SUCCESS`. In an interview this is the key point about background tasks: the HTTP request returns in microseconds regardless of how slow the task is, which is the entire reason the pattern exists.
+`.delay()` returns an `AsyncResult` whose UUID is the task's handle in the result backend -- this is the value you persist if you later need to poll status or fetch the return value. The status is `PENDING` immediately because the producer only wrote a message to the broker; an actual worker has to consume and run it before the status flips to `STARTED` then `SUCCESS`.
 
 > **Common pitfall:** `PENDING` is also the status Celery reports for a task ID it has never heard of -- there is no separate "unknown" state. So `result.status == "PENDING"` does not prove the task is genuinely queued; it can equally mean a typo'd ID or a worker connected to a different broker.
 
@@ -782,7 +778,7 @@ celery -A myproject worker -Q notifications --concurrency=8 -n fast@%h
 celery -A myproject worker -Q reports,indexing --concurrency=2 -n heavy@%h
 ```
 
-**How to read this output:** You now run two distinct worker fleets reading from different queues. A burst of slow `reports` tasks fills only the `heavy` workers' queue; the `fast` workers keep draining `notifications` with no added latency. This is the operational lever behind "route long/heavy tasks to dedicated queues/workers" -- it lets you scale and tune each workload independently (more concurrency for I/O-bound notifications, fewer workers for memory-hungry reports) and gives you per-queue monitoring so a backlog is attributable to a specific workload.
+You now run two distinct worker fleets reading from different queues. A burst of slow `reports` tasks fills only the `heavy` workers' queue; the `fast` workers keep draining `notifications` with no added latency. This is the operational lever behind "route long/heavy tasks to dedicated queues/workers" -- it lets you scale and tune each workload independently (more concurrency for I/O-bound notifications, fewer workers for memory-hungry reports) and gives you per-queue monitoring so a backlog is attributable to a specific workload.
 
 ### Enqueuing Tasks Safely from a Transaction: on_commit()
 
@@ -812,7 +808,7 @@ class ReviewCreateView(generics.CreateAPIView):
         )
 ```
 
-This pairs directly with the `on_commit()` ORM hook described in the Django specifics chapter: it is the single most important habit for correctness when combining transactions and a task queue.
+The callback can still fail after commit. If delivery matters, write an outbox row in the same transaction as the review and let a worker retry it. Send a stable review event ID to a provider that supports deduplication. SMTP alone cannot guarantee exactly one delivery.
 
 ### Task Design Principles
 
@@ -975,7 +971,7 @@ The payoff of `get_book_detail` is the gap between the first call (cache miss, h
 0.4    # second call: single Redis GET, no DB round-trip
 ```
 
-**How to read this output:** The exact milliseconds vary by hardware and network, but the ratio is the point -- the cached path is typically one to two orders of magnitude faster because it replaces a multi-table aggregate query with a single key lookup. This is why caching is the highest-leverage fix for a read-heavy endpoint under load: it removes work from the database, which is almost always the scarcest resource in a backend system.
+The exact milliseconds vary by hardware and network, but the ratio is the point -- the cached path is typically one to two orders of magnitude faster because it replaces a multi-table aggregate query with a single key lookup. This is why caching is the highest-leverage fix for a read-heavy endpoint under load: it removes work from the database, which is almost always the scarcest resource in a backend system.
 
 ### Cache Invalidation
 
@@ -1133,5 +1129,7 @@ This closes Chapter 11, and with it the technical core of the book. What remains
 ---
 
 *Last reviewed: 2026-06-08*
+
+[← 11.1 Django Specifics (Transferable Concepts)](django-specifics.md)
 
 **Next:** [12.1 Communication](../12-soft-skills-career/communication.md)

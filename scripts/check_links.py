@@ -5,10 +5,8 @@ Checks every relative link in the book's Markdown files:
   * the target file exists (resolved relative to the linking file), and
   * if the link has a #fragment, a heading with that slug exists in the target.
 
-This mirrors how GitHub Pages' jekyll-relative-links plugin resolves the
-".md" links the book uses for navigation, so a green run here means the
-published site's internal links work. External http(s) links are listed but
-not fetched (the book intentionally has none).
+Run scripts/check_rendered.py after building GitHub Pages to check published
+URLs and search anchors. This source check skips external links.
 
 Usage:  python scripts/check_links.py
 Exit:   0 if all internal links resolve, 1 otherwise.
@@ -39,6 +37,7 @@ def markdown_files() -> list[str]:
     files = sorted(glob.glob("chapters/**/*.md", recursive=True))
     if os.path.exists("README.md"):
         files.append("README.md")
+    files += ["start.md", "search.md"]
     return files
 
 

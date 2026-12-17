@@ -98,7 +98,7 @@ test_order_service.py::test_valid_coupon_applies_discount PASSED          [100%]
 ============================== 2 passed in 0.03s ===============================
 ```
 
-**How to read this output:** The `0.03s` total is the whole point of the pyramid's base -- because both `MagicMock` repos run in memory with no database or network, the suite finishes in milliseconds, so you can run thousands of these on every save. The `[ 50%]` / `[100%]` markers are pytest's progress through the collected tests, and each `PASSED` line names the exact test, so a failure here reads like a sentence telling you precisely which business rule broke. In an interview, the takeaway to articulate is that the speed and the pinpoint failure messages are what make unit tests the cheapest place to catch a bug.
+The `0.03s` total is the whole point of the pyramid's base -- because both `MagicMock` repos run in memory with no database or network, the suite finishes in milliseconds, so you can run thousands of these on every save. The `[ 50%]` / `[100%]` markers are pytest's progress through the collected tests, and each `PASSED` line names the exact test, so a failure here reads like a sentence telling you precisely which business rule broke.
 
 ### Arrange-Act-Assert (AAA) Pattern
 
@@ -215,7 +215,7 @@ test_shipping.py::test_shipping_rejects_non_positive_weight[-0.01] PASSED
 ============================== 11 passed in 0.02s ==============================
 ```
 
-**How to read this output:** The `ids=[...]` labels appear in brackets after the test name, which is exactly why naming your cases pays off -- if `[boundary-5kg]` had failed, the report would name the failing boundary directly instead of leaving you to count anonymous `[3]`-style indices. Note that one parametrized function produced eleven independently-reported results: a single off-by-one in the `<=` comparisons would fail only the relevant boundary case while the rest stayed green, isolating the defect for you.
+The `ids=[...]` labels appear in brackets after the test name, which is exactly why naming your cases pays off -- if `[boundary-5kg]` had failed, the report would name the failing boundary directly instead of leaving you to count anonymous `[3]`-style indices. Note that one parametrized function produced eleven independently-reported results: a single off-by-one in the `<=` comparisons would fail only the relevant boundary case while the rest stayed green, isolating the defect for you.
 
 ### Edge Cases
 
@@ -303,7 +303,7 @@ Falsifying example: test_encode_decode_roundtrip(
 AssertionError: assert 'A2' == 'AA'
 ```
 
-**How to read this output:** The `Falsifying example` is the minimal input Hypothesis arrived at after *shrinking* -- it may have first failed on a 40-character random string, then repeatedly simplified it down to the two-character `'AA'` that still triggers the bug. That shrinking is the feature that makes property-based testing worth the setup: instead of a noisy 40-char counterexample, you get the smallest reproduction, which is what you would paste into a regression test or a bug report. In practice this is how teams catch the Unicode and boundary cases nobody thought to enumerate by hand.
+The `Falsifying example` is the minimal input Hypothesis arrived at after *shrinking* -- it may have first failed on a 40-character random string, then repeatedly simplified it down to the two-character `'AA'` that still triggers the bug. That shrinking is the feature that makes property-based testing worth the setup: instead of a noisy 40-char counterexample, you get the smallest reproduction, which is what you would paste into a regression test or a bug report. In practice this is how teams catch the Unicode and boundary cases nobody thought to enumerate by hand.
 
 > **Key Takeaway:** The testing pyramid puts unit tests at the foundation because they are fast, cheap, and precise. Use the AAA pattern for clarity, parametrize for breadth, fixtures and `conftest.py` for reuse, and Hypothesis for discovering the edge cases you did not think of. Aim for high coverage of business logic first; infrastructure wiring gets covered by integration tests.
 
@@ -392,83 +392,74 @@ test_integration_db.py::test_unique_isbn_constraint PASSED  [100%]
 ============================== 2 passed in 4.81s ==============================
 ```
 
-**How to read this output:** Note the `4.81s` versus the milliseconds the unit suite took -- almost all of it is spinning up a real Postgres container, which is exactly why integration tests sit higher and thinner on the pyramid. Because the fixture is `scope="module"`, that container starts once and both tests share it; if it were function-scoped you would pay the startup cost per test. The payoff is that `test_unique_isbn_constraint` exercises the *real* `UNIQUE` constraint raising a genuine `IntegrityError` -- a class of bug a `MagicMock` repo can never catch, since a mock will happily "accept" a duplicate insert.
+Note the `4.81s` versus the milliseconds the unit suite took -- almost all of it is spinning up a real Postgres container, which is exactly why integration tests sit higher and thinner on the pyramid. Because the fixture is `scope="module"`, that container starts once and both tests share it; if it were function-scoped you would pay the startup cost per test. The payoff is that `test_unique_isbn_constraint` exercises the *real* `UNIQUE` constraint raising a genuine `IntegrityError` -- a class of bug a `MagicMock` repo can never catch, since a mock will happily "accept" a duplicate insert.
 
 > **Common pitfall:** testcontainers requires a running Docker daemon. In CI this means the job needs Docker-in-Docker or a mounted Docker socket, and the first run is slow because the image must be pulled -- cache the image in CI so every build does not re-download it.
 
 ### API Tests
 
-API tests send real HTTP requests to your application endpoints and verify the full request/response cycle: URL routing, input validation, serialization, authentication, authorization, and correct status codes. In Django, `TestCase` and Django REST Framework's `APIClient` make this straightforward.
+Django's test client exercises routing, permissions, serialization and database access in process. Use a live HTTP test as well for reverse proxies, TLS and connection behavior.
+
+**Project excerpt** from `bookstore/tests/test_api.py`. The catalog is public and read-only. Reviews allow public reads and authenticated creation. Only the author may edit or delete a review. The server ignores attempts to set a different author.
 
 ```python
-# tests/test_api_books.py (Django REST Framework example)
-from django.test import TestCase
+import hashlib
+import hmac
+import json
+import time
+import uuid
+
+import pytest
+from django.test import Client
 from rest_framework.test import APIClient
-from rest_framework import status
-from books.models import Book
-from django.contrib.auth.models import User
+
+from books.models import Inbox, Review
+from tests.factories import BookFactory, UserFactory
+
+pytestmark = pytest.mark.django_db
 
 
-class BookAPITest(TestCase):
-    """Integration tests for the /api/books/ endpoint."""
+def test_catalog():
+    book = BookFactory(title="Databases")
+    client = APIClient()
+    result = client.get("/api/books/")
+    assert result.status_code == 200
+    assert result.json()["results"][0]["title"] == book.title
+    assert result["X-Request-ID"]
+    assert client.post("/api/books/", {}, format="json").status_code == 405
 
-    def setUp(self):
-        self.client = APIClient()
-        self.user = User.objects.create_user(username="reader", password="testpass123")
-        self.client.force_authenticate(user=self.user)
-        self.book = Book.objects.create(
-            title="Domain-Driven Design",
-            isbn="9780321125217",
-            price=54.99,
-        )
 
-    def test_list_books_returns_200(self):
-        response = self.client.get("/api/books/")
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(response.data), 1)
-        self.assertEqual(response.data[0]["title"], "Domain-Driven Design")
-
-    def test_create_book_with_valid_data(self):
-        payload = {"title": "Designing Data-Intensive Applications", "isbn": "9781449373320", "price": 39.99}
-        response = self.client.post("/api/books/", payload, format="json")
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertTrue(Book.objects.filter(isbn="9781449373320").exists())
-
-    def test_create_book_with_missing_title_returns_400(self):
-        payload = {"isbn": "9781234567890", "price": 19.99}
-        response = self.client.post("/api/books/", payload, format="json")
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn("title", response.data)
-
-    def test_unauthenticated_request_returns_401(self):
-        self.client.force_authenticate(user=None)
-        response = self.client.get("/api/books/")
-        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+def test_reviews():
+    client = APIClient()
+    alice, bob = UserFactory(), UserFactory()
+    payload = {
+        "author": bob.pk,
+        "book": BookFactory().pk,
+        "text": "A useful guide to concurrency.",
+        "rating": 5,
+    }
+    url = "/api/reviews/"
+    assert client.post(url, payload).status_code == 403
+    client.force_authenticate(alice)
+    assert client.post(url, {**payload, "rating": 6}).status_code == 400
+    assert client.post(url, payload).status_code == 201
+    assert client.post(url, payload).status_code == 400
+    review = Review.objects.get()
+    assert review.author == alice
+    detail = f"{url}{review.pk}/"
+    assert client.patch(detail, {"rating": 3}).status_code == 200
+    client.force_authenticate(bob)
+    assert client.patch(detail, {"rating": 1}).status_code == 403
+    assert client.delete(detail).status_code == 403
+    review.refresh_from_db()
+    assert review.rating == 3
 ```
+
+Run `python -m pytest tests/test_api.py` from the [bookstore project](../../start.md). The authenticated tests isolate authorization with `force_authenticate`. The separate session test checks real password verification, CSRF and logout.
 
 ### Database Tests
 
-Database integration tests validate that your migrations run cleanly, queries return correct results, constraints enforce data integrity, and transactions behave as expected. In Django, `TransactionTestCase` disables the default test transaction wrapping, letting you test actual commit/rollback behavior, signals that fire on commit, and concurrency-related issues.
-
-```python
-from django.test import TransactionTestCase
-from books.models import Book
-from django.db import IntegrityError
-
-
-class BookDatabaseTest(TransactionTestCase):
-    """Tests that run each in their own transaction (slower but more realistic)."""
-
-    def test_isbn_uniqueness_enforced_at_db_level(self):
-        Book.objects.create(title="Book A", isbn="1234567890123", price=10.00)
-        with self.assertRaises(IntegrityError):
-            Book.objects.create(title="Book B", isbn="1234567890123", price=20.00)
-
-    def test_price_cannot_be_negative(self):
-        """Assumes a CHECK constraint: price >= 0."""
-        with self.assertRaises(IntegrityError):
-            Book.objects.create(title="Free Book", isbn="0000000000000", price=-5.00)
-```
+A unique constraint can reject a duplicate even when both requests passed application validation. The [model tests](testing-practices.md#test-data-with-factory_boy-and-faker) exercise database constraints. For concurrency, use separate connections, committed fixtures and a barrier so both workers start together. Run `python -m pytest tests/test_services.py` and check both the HTTP outcome in the API tests and the final database state.
 
 ### Test Doubles: Dummies, Stubs, Mocks, Fakes, and Spies
 
@@ -572,7 +563,7 @@ tests/test_currency.py::test_currency_conversion_uses_live_rate PASSED   [100%]
 ============================== 1 passed in 0.04s ==============================
 ```
 
-**How to read this output:** The `0.04s` is the tell -- a test that nominally calls an external exchange-rate API finished in milliseconds because `vcrpy` replayed `fixtures/exchange_rates.yaml` from disk instead of hitting the network. That is what makes the test deterministic and CI-safe: the vendor could be down and this still passes identically. The `filter_headers=["authorization"]` line is the non-negotiable detail to mention in an interview -- cassettes are committed to the repo, so you must scrub credentials before they are written, or you leak secrets into version control. The trade-off to name is staleness: a cassette captures the API as it was on record day, so you periodically delete and re-record (`record_mode="all"`) to catch contract drift the replay would otherwise hide.
+The `0.04s` is the tell -- a test that nominally calls an external exchange-rate API finished in milliseconds because `vcrpy` replayed `fixtures/exchange_rates.yaml` from disk instead of hitting the network. That is what makes the test deterministic and CI-safe: the vendor could be down and this still passes identically. The `filter_headers=["authorization"]` line is the non-negotiable detail to mention in an interview -- cassettes are committed to the repo, so you must scrub credentials before they are written, or you leak secrets into version control. The trade-off to name is staleness: a cassette captures the API as it was on record day, so you periodically delete and re-record (`record_mode="all"`) to catch contract drift the replay would otherwise hide.
 
 > **Common pitfall:** record-replay can mask a real breakage. If the vendor changes their response shape but your cassette still holds the old payload, the test stays green while production fails. Pair a large replayed suite with a *small* set of sandbox/live "smoke" tests run on a schedule (not on every commit) so contract drift is caught somewhere.
 
@@ -663,7 +654,7 @@ Type     Name                              50%   75%   90%   95%   99%  100%
 GET      /api/books/ [list]                 38    55    88   120   240   310
 ```
 
-**How to read this output:** The `name=` labels you set in the locustfile are what group these rows -- without them, `/api/books/42/` and `/api/books/43/` would each be a separate line and the stats would be useless, so grouping by route template is essential. The `@task` weights show up in the request counts: `browse_books` (weight 10) drove ~18k requests while `add_to_cart` (weight 1) drove ~1.8k, roughly the 10:1 ratio you configured. The number that matters most for an SLA is the `95%`/`99%` percentile column, not `Avg` -- here the `search` endpoint's p99 of 940 ms is the tail latency a meaningful slice of real users actually feel, even though the average looks healthy. The `--csv` flag writes the same data to files so CI can diff it against a baseline.
+The `name=` labels you set in the locustfile are what group these rows -- without them, `/api/books/42/` and `/api/books/43/` would each be a separate line and the stats would be useless, so grouping by route template is essential. The `@task` weights show up in the request counts: `browse_books` (weight 10) drove ~18k requests while `add_to_cart` (weight 1) drove ~1.8k, roughly the 10:1 ratio you configured. The number that matters most for an SLA is the `95%`/`99%` percentile column, not `Avg` -- here the `search` endpoint's p99 of 940 ms is the tail latency a meaningful slice of real users actually feel, even though the average looks healthy. The `--csv` flag writes the same data to files so CI can diff it against a baseline.
 
 ### Types of Performance Tests
 
@@ -704,7 +695,7 @@ test_fibonacci_benchmark 4.21    18.93     4.58    0.91     4.39  218.1K   42153
 ----------------------------------------------------------------------------------
 ```
 
-**How to read this output:** Unlike a normal `pytest` run, the `benchmark` fixture calls `fibonacci(100)` thousands of times (`Rounds=42153`) so the statistics are stable rather than a single noisy timing. Focus on `Median` and `Min`, not `Max` -- `Max` is usually an outlier caused by the OS scheduler or GC pausing the process, whereas the median reflects steady-state cost. The reason to commit these numbers is regression detection: `pytest-benchmark` can save this run as a baseline (`--benchmark-autosave`) and fail CI if a later commit makes the median regress beyond a threshold, catching the slow change at the exact commit that introduced it.
+Unlike a normal `pytest` run, the `benchmark` fixture calls `fibonacci(100)` thousands of times (`Rounds=42153`) so the statistics are stable rather than a single noisy timing. Focus on `Median` and `Min`, not `Max` -- `Max` is usually an outlier caused by the OS scheduler or GC pausing the process, whereas the median reflects steady-state cost. The reason to commit these numbers is regression detection: `pytest-benchmark` can save this run as a baseline (`--benchmark-autosave`) and fail CI if a later commit makes the median regress beyond a threshold, catching the slow change at the exact commit that introduced it.
 
 > **Key Takeaway:** Performance testing is not optional for production systems. Use Locust for realistic load simulation, measure percentile latencies (not just averages), and automate regression detection in CI so you never ship a slow change unknowingly.
 
@@ -717,5 +708,7 @@ At the unit layer, isolation is what buys the speed and the pinpoint failure mes
 Knowing where each test belongs is half the job; the other half is the day-to-day discipline of writing, organizing, and maintaining them, which is the subject of 9.2 Testing Practices.
 
 *Last reviewed: 2026-06-08*
+
+[← 8.2 Infrastructure Security](../08-security/infrastructure-security.md)
 
 **Next:** [9.2 Testing Practices](testing-practices.md)

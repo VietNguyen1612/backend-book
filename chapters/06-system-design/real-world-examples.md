@@ -375,7 +375,7 @@ RATE LIMITED: user=user42, remaining_tokens=0.0
 request 7: allowed=False
 ```
 
-**How to read this output:** The first five requests drain the bucket's initial `capacity=5` tokens and are allowed. The sixth request finds the bucket empty (`remaining_tokens=0.0`) and is rejected. This is the defining property of token bucket: it permits a *burst* up to `capacity`, then throttles down to the steady `refill_rate`. If you paused for one second after the burst, exactly one token would refill and exactly one more request would succeed. In an interview, this is the answer to "how do you allow occasional bursts but enforce a long-run average?" -- the bucket size sets the burst, the refill rate sets the average.
+The first five requests drain the bucket's initial `capacity=5` tokens and are allowed. The sixth request finds the bucket empty (`remaining_tokens=0.0`) and is rejected. This is the defining property of token bucket: it permits a *burst* up to `capacity`, then throttles down to the steady `refill_rate`. If you paused for one second after the burst, exactly one token would refill and exactly one more request would succeed.
 
 > **Common pitfall:** The Redis Lua script runs atomically, but `now = time.time()` is computed on the *application* server before the call. If your app servers' clocks drift, two servers can compute different refill amounts for the same bucket, producing slightly inconsistent decisions. Pass a single authoritative timestamp (or use Redis's own `TIME` command inside the script) when clock skew matters.
 
@@ -742,13 +742,13 @@ ARCHITECTURE:
   Client --POST /transfer {Idempotency-Key, from, to, amount}--> Payment API
                                                                      |
                                           +--------------------------+
-                                          | 1. check idempotency store|
+                                          | 1. claim scoped key in txn|
                                           |    (key seen? return saved|
                                           |     result, do nothing)   |
                                           +-----------+--------------+
                                                       | new key
                                           +-----------v--------------+
-                                          | 2. ACID txn on LEDGER     |
+                                          | 2. same txn on LEDGER     |
                                           |    INSERT debit + credit  |
                                           |    (double-entry, balanced)|
                                           |    save result under key  |
@@ -765,28 +765,23 @@ ARCHITECTURE:
                         Payment Provider (Stripe/...)
 ```
 
-**ACID ledger, double-entry bookkeeping.** Do *not* model balances as a single mutable `balance` column you increment and decrement -- that loses history and is impossible to audit when something goes wrong. Instead, record **immutable double-entry transactions**: every movement of money is two (or more) entries that always sum to zero -- a debit from one account and an equal credit to another. A $50 transfer writes `-$50` to Alice and `+$50` to Bob in a single ACID transaction; either both entries commit or neither does. A balance is then a *derived* quantity (the sum of an account's entries), often maintained as a reconciled materialized total for speed but always verifiable against the immutable entry log. This gives a complete, tamper-evident audit trail and makes "money created/destroyed" bugs impossible by construction (the entries must balance).
+**ACID ledger, double-entry bookkeeping.** Do *not* model balances as a single mutable `balance` column you increment and decrement -- that loses history and is impossible to audit when something goes wrong. Instead, record **immutable double-entry transactions**: every movement of money is two (or more) entries that always sum to zero -- a debit from one account and an equal credit to another. A $50 transfer writes `-$50` to Alice and `+$50` to Bob in a single ACID transaction; either both entries commit or neither does. A balance is then a *derived* quantity (the sum of an account's entries), often maintained as a reconciled materialized total for speed but always verifiable against the immutable entry log. Enforce balancing at the database boundary, protect history from edits and reconcile against external statements. A balanced ledger alone cannot prove that the transfer was authorized.
 
-**Idempotency is mandatory.** Networks and clients *will* retry -- a timeout doesn't tell the client whether the charge succeeded, so it retries, and without protection that's a double charge. Every charge/transfer carries a **client-generated idempotency key**. The server records, keyed by that idempotency key, the *result* of processing it; on a retry with the same key, it returns the stored result and does **not** execute the operation again. This makes the operation safely repeatable, which is the only way to get correct behavior over an unreliable network.
+**Idempotency is mandatory.** Authenticate the caller and authorize the debit. Use a unique key scoped to the caller and operation. In one transaction, claim that key, validate the request fingerprint, record balanced entries and save the result. Reject a reused key with different input. Concurrent retries must wait or receive an explicit pending response.
 
 ```text
-First request:   POST /transfer  Idempotency-Key: a1b2  amount: 50
-  -> key unseen -> run ledger txn -> store {key:a1b2, result:{txn_id:9001, ok}}
-  -> 200 {txn_id: 9001}
-
-Retry (client timed out, sends the SAME key):
-  POST /transfer  Idempotency-Key: a1b2  amount: 50
-  -> key a1b2 already present -> SKIP ledger txn
-  -> 200 {txn_id: 9001}   (identical result, money moved exactly once)
+First request with key K → commit ledger and transaction ID 9001
+Response lost            → client retries with K and the same input
+Retry                    → return transaction ID 9001
 ```
 
-**How to read this output:** The two requests are byte-for-byte identical retries, but the ledger transaction runs **once**. The first request finds the idempotency key unseen, executes the double-entry transaction, and persists the outcome under the key; the retry finds the key already present and returns the *stored* `txn_id: 9001` without touching the ledger. The customer is charged exactly once and the client gets a consistent answer either way. In an interview this is the crux of the payments question -- "what happens when the client retries a charge?" -- and the answer is never "we hope it doesn't"; it's "the idempotency key makes the retry a no-op that returns the original result."
+See the [reservation transaction](../05-api-design/restful-apis.md#idempotency) for a local example. A remote provider has a separate commit boundary. Persist a pending operation, reuse the provider key and reconcile an uncertain status before retrying.
 
 **Distributed flows use sagas, not 2PC.** A real checkout spans services -- charge payment, reserve inventory, schedule shipping -- and you cannot hold a distributed ACID transaction (two-phase commit) across them without crippling availability and coupling. Instead use a **saga**: a sequence of local transactions, each with a **compensating transaction** that undoes it. If shipping fails after the charge succeeded, you run the compensation (refund the payment, release the inventory) to drive the system back to a consistent state. The ledger's immutability helps here -- a refund is a *new* balancing entry, not a deletion.
 
 **Webhooks must be idempotent and verified.** Payment providers (Stripe, etc.) confirm asynchronous outcomes via webhooks. Two rules: **verify the signature** on every webhook (HMAC of the payload against your shared secret) so an attacker can't forge a "payment succeeded" event; and **process webhooks idempotently** (dedup by the provider's event ID), because providers retry webhooks and may deliver the same event more than once.
 
-**Exactly-once effects** are achieved by *construction*, not by trusting the network: idempotency keys + dedup on the consumer + the **outbox pattern** (write the "publish payment event" record inside the same DB transaction as the ledger write, then relay it) give you exactly-once *effects* on top of an at-least-once delivery substrate. Never design as if the network delivers exactly once -- it doesn't.
+**Delivery and effects.** A transactional outbox keeps a local change and its outbound event together. The relay can resend the event. Each consumer needs a unique event record committed with its own local effects. Where a downstream system cannot deduplicate, plan for duplicates and reconciliation.
 
 > **Key Takeaway:** Payments flip the usual priorities: choose correctness over availability, use an ACID relational ledger with **immutable double-entry** records (balance is derived, fully auditable, money can't be conjured), make **idempotency keys mandatory** so inevitable retries don't double-charge, coordinate multi-service flows with **sagas + compensations** rather than 2PC, and treat every provider webhook as untrusted-until-signature-verified and possibly-duplicate.
 
@@ -836,5 +831,7 @@ Read these ten designs side by side and the individual systems matter less than 
 What every step of these designs also leaned on, sometimes silently, was arithmetic -- QPS, bytes, ratios. The next section, 6.4 Back-of-Envelope Calculations, makes that arithmetic explicit.
 
 *Last reviewed: 2026-06-08*
+
+[← 6.2 Distributed Systems](distributed-systems.md)
 
 **Next:** [6.4 Back-of-Envelope Calculations](back-of-envelope.md)

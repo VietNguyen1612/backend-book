@@ -469,7 +469,7 @@ GROUP BY currency;
  EUR      |  92011.0000
 ```
 
-**How to read this output:** The totals carry their full declared scale (`.5500`, `.0000`) because `NUMERIC` preserves precision through aggregation -- summing a million rows yields a value that still balances to the cent, which a `double` column would not guarantee. Notice the `GROUP BY currency`: you must never sum amounts across currencies, and storing the currency per row is what makes that mistake structurally impossible. The remaining decision the schema cannot make for you is the **rounding policy** -- when you must collapse those 4 fractional digits to 2 for a customer-facing charge, decide and document whether you use banker's rounding (round-half-to-even) or round-half-up, because tax and billing regulations often mandate a specific rule and inconsistency between services causes off-by-a-cent reconciliation failures.
+The totals carry their full declared scale (`.5500`, `.0000`) because `NUMERIC` preserves precision through aggregation -- summing a million rows yields a value that still balances to the cent, which a `double` column would not guarantee. Notice the `GROUP BY currency`: you must never sum amounts across currencies, and storing the currency per row is what makes that mistake structurally impossible. The remaining decision the schema cannot make for you is the **rounding policy** -- when you must collapse those 4 fractional digits to 2 for a customer-facing charge, decide and document whether you use banker's rounding (round-half-to-even) or round-half-up, because tax and billing regulations often mandate a specific rule and inconsistency between services causes off-by-a-cent reconciliation failures.
 
 ### Time
 
@@ -503,7 +503,7 @@ FROM events;
   2 | 2025-12-04 18:00:00+00   | 2025-12-04 19:00:00
 ```
 
-**How to read this output:** Both rows are stored as the same UTC hour (`18:00:00+00`), yet `AT TIME ZONE 'Europe/Berlin'` renders them two different wall-clock times -- `20:00` in June (CEST, UTC+2) and `19:00` in December (CET, UTC+1). That is DST handled correctly *for free*, precisely because the zone is an IANA name rather than a frozen offset. Had you stored a naive `timestamp` plus a `-01:00`-style offset, the winter event would have displayed an hour wrong. This single example is why "always store UTC, convert at the edges, keep the IANA zone separately" is the standard answer to the time-handling interview question.
+Both rows are stored as the same UTC hour (`18:00:00+00`), yet `AT TIME ZONE 'Europe/Berlin'` renders them two different wall-clock times -- `20:00` in June (CEST, UTC+2) and `19:00` in December (CET, UTC+1). That is DST handled correctly *for free*, precisely because the zone is an IANA name rather than a frozen offset. Had you stored a naive `timestamp` plus a `-01:00`-style offset, the winter event would have displayed an hour wrong. This single example is why "always store UTC, convert at the edges, keep the IANA zone separately" is the standard answer to the time-handling interview question.
 
 ### Constrained State Types
 
@@ -775,7 +775,7 @@ When one expectation fails -- say a handful of `user_id` values are null -- `res
 }
 ```
 
-**How to read this output:** `success: false` at the top is the single boolean the pipeline branches on -- here it flips the `if` and raises `DataQualityError`, which in an Airflow DAG fails the task and stops bad data from propagating downstream. The detail block tells you *why*: 18 of 12,450 rows (0.14%) had a null `user_id` despite the not-null expectation. That `unexpected_percent` is what you alert on -- a row count that's slightly off may be tolerable, but a primary-key column going null almost always means a broken upstream join. The other four expectations passed, so the failure is narrowly scoped, which is the whole point of declaring expectations per-column rather than one monolithic check: you learn exactly which assumption the data violated.
+`success: false` at the top is the single boolean the pipeline branches on -- here it flips the `if` and raises `DataQualityError`, which in an Airflow DAG fails the task and stops bad data from propagating downstream. The detail block tells you *why*: 18 of 12,450 rows (0.14%) had a null `user_id` despite the not-null expectation. That `unexpected_percent` is what you alert on -- a row count that's slightly off may be tolerable, but a primary-key column going null almost always means a broken upstream join. The other four expectations passed, so the failure is narrowly scoped, which is the whole point of declaring expectations per-column rather than one monolithic check: you learn exactly which assumption the data violated.
 
 > **Common pitfall:** Treating any failed expectation as a hard stop. Some checks (an unusual row count, a slightly stale timestamp) warrant a warning, not a pipeline halt -- wiring every expectation to `raise` causes alert fatigue and tempts on-call engineers to disable validation entirely. Separate blocking expectations (null primary keys, broken foreign keys) from advisory ones.
 
@@ -929,7 +929,7 @@ CREATE TABLE dim_customer (
           892 | C-1007      | Alice | Munich   | 2025-04-01 | (null)     | t
 ```
 
-**How to read this output:** Both rows are the *same* customer (`customer_id = C-1007`) but two **versions**, each with its own surrogate `customer_key`. A sale recorded in February 2025 references key `501` (Berlin); a sale in May references key `892` (Munich) -- so when you aggregate revenue by city, each sale is correctly attributed to where Alice lived *at the time*, which a Type 1 overwrite would have falsified by moving all her history to Munich. The `valid_to IS NULL` / `is_current = true` row is the live version new facts attach to. This versioned-row pattern is the canonical interview answer to "how do you preserve history when a dimension attribute changes?"
+Both rows are the *same* customer (`customer_id = C-1007`) but two **versions**, each with its own surrogate `customer_key`. A sale recorded in February 2025 references key `501` (Berlin); a sale in May references key `892` (Munich) -- so when you aggregate revenue by city, each sale is correctly attributed to where Alice lived *at the time*, which a Type 1 overwrite would have falsified by moving all her history to Munich. The `valid_to IS NULL` / `is_current = true` row is the live version new facts attach to. This versioned-row pattern is the canonical interview answer to "how do you preserve history when a dimension attribute changes?"
 
 > **Key Takeaway:** Model analytics dimensionally: a central fact table of measurable events at a clearly-defined grain, surrounded by descriptive dimension tables (star schema). Prefer star over snowflake unless a dimension is large and volatile. Declare the grain before anything else -- it is the decision everything else depends on. And choose your SCD type by whether history matters: Type 1 overwrites and forgets, Type 2 versions rows to preserve full history (the usual choice), Type 3 keeps just the previous value.
 
@@ -946,5 +946,7 @@ Operationally, connections are the scarce resource -- size the aggregate pool to
 This closes Chapter 4. We have now covered how data is stored, queried, scaled, and managed; the next question is how that data is exposed to the outside world, which is where Chapter 5 begins with 5.1 RESTful APIs.
 
 *Last reviewed: 2026-06-08*
+
+[← 4.2 NoSQL & Specialized Databases](nosql-and-specialized.md)
 
 **Next:** [5.1 RESTful APIs](../05-api-design/restful-apis.md)

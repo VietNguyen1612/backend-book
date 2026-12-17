@@ -59,7 +59,7 @@ tests/test_coupons.py::test_same_thing_with_time_machine PASSED     [100%]
 ============================== 2 passed in 0.02s ==============================
 ```
 
-**How to read this output:** These two tests will print `PASSED` identically whether you run them today or in five years -- that is the whole point. Without `@freeze_time`, the assertion `is_expired(expiry=date(2026, 1, 14)) is True` is true only until the clock passes that date, after which the test silently flips and someone wastes an afternoon. The interview-level point is *why prefer dependency injection of a clock over patching*: freezing libraries are perfect for tests, but designing the production code to accept a `clock` parameter makes the time-dependence explicit and testable without any monkeypatching at all.
+These two tests will print `PASSED` identically whether you run them today or in five years -- that is the whole point. Without `@freeze_time`, the assertion `is_expired(expiry=date(2026, 1, 14)) is True` is true only until the clock passes that date, after which the test silently flips and someone wastes an afternoon. The interview-level point is *why prefer dependency injection of a clock over patching*: freezing libraries are perfect for tests, but designing the production code to accept a `clock` parameter makes the time-dependence explicit and testable without any monkeypatching at all.
 
 **Seed randomness.** Code that uses `random`, `uuid4`, shuffling, or sampling must be seeded in tests so the "random" choice is reproducible (`random.seed(0)` / `np.random.seed(0)`). For property-based tests, Hypothesis already records and replays the seed of a failing example so you can reproduce it deterministically. Never assert on an unseeded random value.
 
@@ -107,97 +107,87 @@ exclude_lines = [
 
 ### Test Data with factory_boy and Faker
 
-Hardcoded test data scattered throughout test files is brittle and hard to maintain. When the `Book` model gains a new required field, every test that manually constructs a `Book` must be updated. **factory_boy** solves this by defining a single factory class per model, with sensible defaults for every field. Tests override only the fields relevant to their scenario; everything else gets a default. **Faker** integrates with factory_boy to generate realistic-looking data (names, emails, addresses, ISBNs), which is more readable than "test123" and can reveal bugs related to data length or character sets.
+A factory supplies a valid starting point. Each test overrides the fields that matter. Use sequences for unique values and reserve random data for fields whose exact value has no effect on the assertion.
+
+**Runnable** in the [bookstore](../../start.md). Save the first block as `tests/factories.py` and the second as `tests/test_book_model.py`.
 
 ```python
-# tests/factories.py
 import factory
-from factory import Faker, LazyAttribute, SubFactory
-from books.models import Book, Author, Review
 from django.contrib.auth.models import User
+
+from books.models import Author, Book, Review
 
 
 class UserFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = User
 
-    username = Faker("user_name")
-    email = Faker("email")
-    first_name = Faker("first_name")
-    last_name = Faker("last_name")
+    username = factory.Sequence(lambda n: f"reader{n}")
 
 
 class AuthorFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = Author
 
-    name = Faker("name")
-    bio = Faker("paragraph", nb_sentences=3)
-    birth_date = Faker("date_of_birth", minimum_age=25, maximum_age=90)
+    name = factory.Sequence(lambda n: f"Writer {n}")
 
 
 class BookFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = Book
 
-    title = Faker("sentence", nb_words=4)
-    isbn = Faker("isbn13")
-    price = Faker("pydecimal", left_digits=2, right_digits=2, positive=True)
-    author = SubFactory(AuthorFactory)
-    published_date = Faker("date_between", start_date="-10y", end_date="today")
+    title = factory.Faker("sentence", nb_words=4)
+    isbn = factory.Sequence(lambda n: f"{n:013}")
+    price = "12.50"
+    stock = 1
+    author = factory.SubFactory(AuthorFactory)
+    published_date = "2025-01-01"
 
 
 class ReviewFactory(factory.django.DjangoModelFactory):
     class Meta:
         model = Review
 
-    book = SubFactory(BookFactory)
-    user = SubFactory(UserFactory)
-    rating = Faker("random_int", min=1, max=5)
-    comment = Faker("paragraph", nb_sentences=2)
+    book = factory.SubFactory(BookFactory)
+    author = factory.SubFactory(UserFactory)
+    rating = 4
+    text = "An engaging introduction to databases."
 ```
 
 ```python
-# tests/test_book_model.py
+import pytest
+from django.db import IntegrityError, transaction
+
 from tests.factories import BookFactory, ReviewFactory
 
+pytestmark = pytest.mark.django_db
 
-class TestBookModel:
-    def test_book_str_returns_title(self):
-        book = BookFactory(title="The Pragmatic Programmer")
-        assert str(book) == "The Pragmatic Programmer"
 
-    def test_average_rating_with_multiple_reviews(self):
-        book = BookFactory()
-        ReviewFactory(book=book, rating=5)
-        ReviewFactory(book=book, rating=3)
-        ReviewFactory(book=book, rating=4)
+def test_title_and_author():
+    book = BookFactory(title="Databases")
+    assert str(book) == f"Databases by {book.author.name}"
 
-        assert book.average_rating() == 4.0
 
-    def test_average_rating_with_no_reviews(self):
-        book = BookFactory()
-        assert book.average_rating() is None
+def test_average():
+    book = BookFactory()
+    assert book.average_rating is None
+    ReviewFactory(book=book, rating=5)
+    ReviewFactory(book=book, rating=3)
+    book.refresh_from_db()
+    assert book.average_rating is None
+    del book.average_rating
+    assert book.average_rating == 4
 
-    def test_discount_price(self):
-        book = BookFactory(price=100.00)
-        assert book.discount_price(percent=25) == 75.00
+
+def test_constraints():
+    book = BookFactory()
+    with pytest.raises(IntegrityError), transaction.atomic():
+        BookFactory(isbn=book.isbn)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        BookFactory(price="-1.00")
 ```
 
-Running these tests with `pytest tests/test_book_model.py -v` prints something like:
-
-```text
-tests/test_book_model.py::TestBookModel::test_book_str_returns_title PASSED      [ 25%]
-tests/test_book_model.py::TestBookModel::test_average_rating_with_multiple_reviews PASSED [ 50%]
-tests/test_book_model.py::TestBookModel::test_average_rating_with_no_reviews PASSED [ 75%]
-tests/test_book_model.py::TestBookModel::test_discount_price PASSED              [100%]
-
-============================== 4 passed in 0.42s ==============================
-```
-
-**How to read this output:** Each test got its own `Book` (and, via `SubFactory`, its own `Author`, `Review`, and `User`) without a single hardcoded fixture row — that is the payoff of factories. Note the `0.42s` total: factory_boy hits the database for every `create()`, so on a real suite these are integration-speed tests, not microsecond unit tests. The `[ 25%]` markers are pytest's progress counter, and the green `PASSED` per line is the Self-Validating principle in action — no log file to eyeball.
-
-Using factories means that when the `Book` model adds a `language` field with a default, you update `BookFactory` once and all existing tests continue to work.
+Run `python -m pytest tests/test_book_model.py -q`. The second test checks the distinction between refreshing database fields and invalidating a cached Python attribute. The last test uses a separate savepoint for each expected integrity error so the next query can execute.
 
 ### Mutation Testing with mutmut
 
@@ -231,7 +221,7 @@ Survived 🙁 (2)
 42, 57
 ```
 
-**How to read this output:** mutmut grades your tests, not your code. `Survived 🙁 (2)` means two mutated versions of the source still passed the entire suite — concretely, you could ship those two bugs and no test would turn red. The bare IDs `42, 57` are the survivors to investigate with `mutmut show`; everything mutmut killed is silent because a killed mutant is the normal, healthy case. In an interview, this is the crisp answer to "how do you know your tests are any good?" — 90% line coverage with surviving mutants means 90% of lines run but a chunk of behavior is unasserted.
+**How to read this output:** mutmut grades your tests, not your code. `Survived 🙁 (2)` means two mutated versions of the source still passed the entire suite — concretely, you could ship those two bugs and no test would turn red. The bare IDs `42, 57` are the survivors to investigate with `mutmut show`; everything mutmut killed is silent because a killed mutant is the normal, healthy case.
 
 Example output for `mutmut show 42`:
 
@@ -341,7 +331,7 @@ Verifying a pact between BookstoreWeb and BookService
 2 interactions, 0 failures
 ```
 
-**How to read this output:** The verifier replays each interaction the consumer recorded against the *real* running provider — note that `BookService` was never started by the consumer's test and `BookstoreWeb` is not running now; the Pact file is the only thing that crossed the boundary. `has a matching body (OK)` confirms the provider's actual JSON satisfies the consumer's expectations. The closing `2 interactions, 0 failures` is the deploy gate: green here means the two services are compatible, so each team can release independently without spinning up a shared end-to-end environment. A non-zero failure count typically means the provider renamed a field or changed a status code that a consumer still depends on — the exact class of breakage that otherwise only surfaces in staging.
+The verifier replays each interaction the consumer recorded against the *real* running provider — note that `BookService` was never started by the consumer's test and `BookstoreWeb` is not running now; the Pact file is the only thing that crossed the boundary. `has a matching body (OK)` confirms the provider's actual JSON satisfies the consumer's expectations. The closing `2 interactions, 0 failures` is the deploy gate: green here means the two services are compatible, so each team can release independently without spinning up a shared end-to-end environment. A non-zero failure count typically means the provider renamed a field or changed a status code that a consumer still depends on — the exact class of breakage that otherwise only surfaces in staging.
 
 > **Common pitfall:** The `--provider-states-setup-url` is mandatory whenever your contract uses `given(...)` states. The provider must seed the database (e.g. insert ISBN 9780132350884) before each interaction; if that endpoint is missing or a no-op, the book genuinely will not exist and the `200` interaction fails for the wrong reason — a setup gap masquerading as a contract break.
 
@@ -395,7 +385,7 @@ Rolling back new-pricing-engine.prod failed checks threshold reached (5/5)
 Canary failed! Scaling down new-pricing-engine.prod
 ```
 
-**How to read this output:** The rollout climbed to 10% of traffic, then the analysis engine measured the canary's p99 latency at `812ms` against the `500ms` threshold and *halted on its own* -- no human was watching at 3 a.m. After the failure count hit `5/5` it automatically scaled the canary back to zero, returning all traffic to the stable version. The point to articulate is the closed loop: the canary limited the blast radius to 10% of users, the metric comparison detected the regression objectively, and the rollback contained it -- the same change shipped at 100% with no canary would have been a full outage.
+The rollout climbed to 10% of traffic, then the analysis engine measured the canary's p99 latency at `812ms` against the `500ms` threshold and *halted on its own* -- no human was watching at 3 a.m. After the failure count hit `5/5` it automatically scaled the canary back to zero, returning all traffic to the stable version. The point to articulate is the closed loop: the canary limited the blast radius to 10% of users, the metric comparison detected the regression objectively, and the rollback contained it -- the same change shipped at 100% with no canary would have been a full outage.
 
 ### Shadow (Dark) Traffic
 
@@ -430,5 +420,7 @@ Under *Test Design Principles*, the F.I.R.S.T. qualities -- fast, independent, r
 This closes Chapter 9. With a testing strategy (9.1) and the practices to execute it (9.2), the remaining questions are no longer technical but organizational -- how a senior engineer drives these disciplines across teams and trade-offs, which is where Chapter 10 begins with 10.1 Technical Leadership.
 
 *Last reviewed: 2026-06-08*
+
+[← 9.1 Testing Pyramid](testing-pyramid.md)
 
 **Next:** [10.1 Technical Leadership](../10-senior-architect-mindset/technical-leadership.md)

@@ -357,7 +357,7 @@ Health check 4 passed
 Health check 5 passed
 ```
 
-**How to read this output:** `kubectl rollout status` blocks until every new replica is `Ready` (or the `--timeout` fires), so the job only proceeds once the new pods are actually serving — this is what turns a deploy step into a real gate rather than a fire-and-forget. The `curl -sf` flags matter: `-s` silences the progress meter and `-f` makes curl return a non-zero exit code on any HTTP 4xx/5xx, so a failing health check fails the shell loop and therefore the pipeline. If pod #2 had crash-looped, you would instead see `error: deployment "myapp" exceeded its progress deadline` and the job would go red before any traffic shifted — in an interview, this is the difference between "we deploy and hope" and "the pipeline refuses to mark a deploy successful unless the new version is healthy."
+`kubectl rollout status` blocks until every new replica is `Ready` (or the `--timeout` fires), so the job only proceeds once the new pods are actually serving — this is what turns a deploy step into a real gate rather than a fire-and-forget. The `curl -sf` flags matter: `-s` silences the progress meter and `-f` makes curl return a non-zero exit code on any HTTP 4xx/5xx, so a failing health check fails the shell loop and therefore the pipeline. If pod #2 had crash-looped, you would instead see `error: deployment "myapp" exceeded its progress deadline` and the job would go red before any traffic shifted — in an interview, this is the difference between "we deploy and hope" and "the pipeline refuses to mark a deploy successful unless the new version is healthy."
 
 > **Common pitfall:** A passing `/health` endpoint that only checks "the process is up" gives false confidence. If health is shallow (no DB/Redis/downstream check), `rollout status` and these curls can all go green while the app is failing real requests. Make at least one readiness/health check exercise the critical dependencies.
 
@@ -683,7 +683,7 @@ Changes to Outputs:
   + eks_cluster_name      = "myapp-production"
 ```
 
-**How to read this output:** Each line is prefixed by an action symbol — `+` create, `~` change in place, `-` destroy, and `-/+` destroy-and-recreate (the dangerous one). `(known after apply)` means the value depends on something AWS assigns at creation time, so Terraform can't show it yet. The summary line `Plan: 78 to add, 0 to change, 0 to destroy` is the number you actually scrutinize in code review: on a routine change you expect a small, additive plan, so a PR that suddenly shows `0 to change, 14 to destroy` is a red flag that someone removed or renamed a resource. This is exactly why `terraform plan` doubles as drift detection — run it on a schedule against unchanged code and a non-empty plan means reality has diverged from the declared state. Because nothing is applied here, `plan` is safe to run on every PR.
+Each line is prefixed by an action symbol — `+` create, `~` change in place, `-` destroy, and `-/+` destroy-and-recreate (the dangerous one). `(known after apply)` means the value depends on something AWS assigns at creation time, so Terraform can't show it yet. The summary line `Plan: 78 to add, 0 to change, 0 to destroy` is the number you actually scrutinize in code review: on a routine change you expect a small, additive plan, so a PR that suddenly shows `0 to change, 14 to destroy` is a red flag that someone removed or renamed a resource. This is exactly why `terraform plan` doubles as drift detection — run it on a schedule against unchanged code and a non-empty plan means reality has diverged from the declared state. Because nothing is applied here, `plan` is safe to run on every PR.
 
 > **Common pitfall:** A `-/+ destroy and then create` on a stateful resource (like the RDS instance or its `db_subnet_group`) can mean Terraform plans to delete your production database to satisfy a config change. Always read the plan, not just the exit code — and protect critical resources with `deletion_protection`, `prevent_destroy` lifecycle blocks, or `ignore_changes` so a careless apply can't wipe data.
 
@@ -774,5 +774,7 @@ A pipeline can verify that a deploy succeeded, but only the running system can t
 ---
 
 *Last reviewed: 2026-06-08*
+
+[← 7.1 Containerization](containerization.md)
 
 **Next:** [7.3 Observability](observability.md)

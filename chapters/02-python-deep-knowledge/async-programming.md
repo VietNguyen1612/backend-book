@@ -74,7 +74,7 @@ Sequential: 6.0s
 Concurrent: 3.0s
 ```
 
-**How to read this output:** In the sequential block each `await fetch_data(...)` runs to completion before the next starts, so the timestamps step forward one fetch at a time and the wall-clock total is 1+2+3 = 6s. In the concurrent block all three "starting fetch" lines print at the *same* second because `gather` schedules them together; they then finish in delay order, and the total collapses to `max(1,2,3) = 3s`. This is the entire value proposition of async I/O: the 6s of "work" is mostly idle waiting, and overlapping that idle time is free. The same pattern is why one async worker can hold thousands of slow database or HTTP calls open at once where a thread-per-request server would exhaust memory.
+In the sequential block each `await fetch_data(...)` runs to completion before the next starts, so the timestamps step forward one fetch at a time and the wall-clock total is 1+2+3 = 6s. In the concurrent block all three "starting fetch" lines print at the *same* second because `gather` schedules them together; they then finish in delay order, and the total collapses to `max(1,2,3) = 3s`. This is the entire value proposition of async I/O: the 6s of "work" is mostly idle waiting, and overlapping that idle time is free. The same pattern is why one async worker can hold thousands of slow database or HTTP calls open at once where a thread-per-request server would exhaust memory.
 
 > **Common pitfall:** Replacing `asyncio.sleep` with a blocking call like `time.sleep`, a synchronous `requests.get`, or a CPU-bound loop inside a coroutine freezes the *entire* event loop — every other task stalls until it returns, and the "concurrent" version degrades back to sequential (or worse). If you must call blocking code, push it to a thread with `asyncio.to_thread` (covered below).
 
@@ -169,7 +169,7 @@ Background done? False
 background completed in 2s
 ```
 
-**How to read this output:** `asyncio.wait(..., return_when=FIRST_COMPLETED)` returns the moment any one task finishes — here task `B` (1s delay) wins, so `done` holds just its result and `pending` still has `A` and `C`, which the code then cancels. This is the building block for "race the fastest replica" or "give up on stragglers" patterns. The `create_task` section shows the fire-and-forget shape: at the 1s mark the background task (2s) reports `done() == False`, then `await t` blocks until it actually finishes and yields its result.
+`asyncio.wait(..., return_when=FIRST_COMPLETED)` returns the moment any one task finishes — here task `B` (1s delay) wins, so `done` holds just its result and `pending` still has `A` and `C`, which the code then cancels. This is the building block for "race the fastest replica" or "give up on stragglers" patterns. The `create_task` section shows the fire-and-forget shape: at the 1s mark the background task (2s) reports `done() == False`, then `await t` blocks until it actually finishes and yields its result.
 
 > **Common pitfall:** A bare `asyncio.create_task(...)` whose return value you don't store can be garbage-collected mid-flight, silently cancelling the task. Always keep a reference (assign it, or hold it in a set) until the task completes — this is exactly the bug `TaskGroup` is designed to prevent.
 
@@ -239,7 +239,7 @@ Produced: item_9
   Worker-2 consumed: item_9
 ```
 
-**How to read this output:** Production and consumption are *interleaved*, not batched — the producer emits an item every 0.1s while each worker takes 0.3s to process, so two workers roughly keep pace with one producer. The two consumer lines never appear truly simultaneously because this is a single thread cooperatively switching at each `await`. In production this is the canonical job-queue shape: a fast ingest path feeding a bounded `Queue(maxsize=5)` that applies backpressure (the producer's `await queue.put(...)` blocks once five items are buffered), with a pool of workers draining it. The semaphore example above caps concurrency the same way — only 3 of the 10 URLs are in-flight at any instant.
+Production and consumption are *interleaved*, not batched — the producer emits an item every 0.1s while each worker takes 0.3s to process, so two workers roughly keep pace with one producer. The two consumer lines never appear truly simultaneously because this is a single thread cooperatively switching at each `await`. In production this is the canonical job-queue shape: a fast ingest path feeding a bounded `Queue(maxsize=5)` that applies backpressure (the producer's `await queue.put(...)` blocks once five items are buffered), with a pool of workers draining it. The semaphore example above caps concurrency the same way — only 3 of the 10 URLs are in-flight at any instant.
 
 ### `asyncio.to_thread()` and `asyncio.run()`
 
@@ -521,7 +521,7 @@ Assuming the `users` table has a couple of active rows, the `print(dict(row))` l
 {'id': 2, 'name': 'Bob', 'active': True}
 ```
 
-**How to read this output:** `conn.fetch(...)` returns a list of `asyncpg.Record` objects; wrapping each in `dict(row)` turns it into a plain mapping so you can see every column. The important detail is invisible in the output but central in production: `pool.acquire()` borrowed an *existing* connection rather than opening a new TCP+TLS+auth handshake (often 20-100ms), and returned it to the pool when the `async with` block exited. Under load this is the difference between reusing 20 warm connections and hammering Postgres with thousands of short-lived ones until it hits `max_connections` and starts refusing clients. The `$1` placeholder also keeps the query parameterized, so it is immune to SQL injection.
+`conn.fetch(...)` returns a list of `asyncpg.Record` objects; wrapping each in `dict(row)` turns it into a plain mapping so you can see every column. The important detail is invisible in the output but central in production: `pool.acquire()` borrowed an *existing* connection rather than opening a new TCP+TLS+auth handshake (often 20-100ms), and returned it to the pool when the `async with` block exited. Under load this is the difference between reusing 20 warm connections and hammering Postgres with thousands of short-lived ones until it hits `max_connections` and starts refusing clients. The `$1` placeholder also keeps the query parameterized, so it is immune to SQL injection.
 
 ### Backpressure: Preventing Memory Exhaustion
 
@@ -624,7 +624,7 @@ Task was cancelled -- cleaning up
 Timed out via context manager
 ```
 
-**How to read this output:** Each of the three sections starts the task ("Task started") but the `await asyncio.sleep(100)` never finishes — the task is always cut short, so "Task completed" never appears. `wait_for` raises `TimeoutError` after 2s; manual `task.cancel()` injects a `CancelledError` into the coroutine, which the `except` block catches, runs cleanup, and re-raises so cancellation propagates correctly; the 3.11 `asyncio.timeout` context manager does the same thing more ergonomically. The load-bearing detail is the `raise` after cleanup: swallowing `CancelledError` instead of re-raising it is a classic bug that leaves a task looking alive after it was cancelled and breaks `TaskGroup`/timeout semantics.
+Each of the three sections starts the task ("Task started") but the `await asyncio.sleep(100)` never finishes — the task is always cut short, so "Task completed" never appears. `wait_for` raises `TimeoutError` after 2s; manual `task.cancel()` injects a `CancelledError` into the coroutine, which the `except` block catches, runs cleanup, and re-raises so cancellation propagates correctly; the 3.11 `asyncio.timeout` context manager does the same thing more ergonomically. The load-bearing detail is the `raise` after cleanup: swallowing `CancelledError` instead of re-raising it is a classic bug that leaves a task looking alive after it was cancelled and breaks `TaskGroup`/timeout semantics.
 
 > **Common pitfall:** Cleanup inside an `except asyncio.CancelledError` block must not itself `await` something slow without its own timeout — if the surrounding scope is being torn down (e.g. a shutdown timeout), a long cleanup `await` can be cancelled again or hang the shutdown. Keep cancellation cleanup fast and bounded.
 
@@ -696,5 +696,7 @@ With the concurrency model in hand, we turn next to **2.3 Advanced Patterns**, w
 ---
 
 *Last reviewed: 2026-06-08*
+
+[← 2.1 Language Internals](language-internals.md)
 
 **Next:** [2.3 Advanced Patterns](advanced-patterns.md)

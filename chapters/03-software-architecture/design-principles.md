@@ -427,7 +427,7 @@ The test path runs with no database at all and prints:
 [{'product': 'Widget', 'qty': 3}]
 ```
 
-**How to read this output:** `OrderService.place_order` ran its business validation and called `repository.save`, but because we injected `FakeOrderRepository`, "saving" just appended to an in-memory list -- no SQLite file, no connection, no SQL. Asserting on `fake.saved_orders` lets a unit test verify *what* the service tried to persist without spinning up a database, which is the concrete payoff of DIP: tests run in milliseconds and stay deterministic. The exact same `OrderService` instead receives `SqliteOrderRepository()` in production, so the business logic is written and tested once and the storage backend becomes a swappable detail.
+`OrderService.place_order` ran its business validation and called `repository.save`, but because we injected `FakeOrderRepository`, "saving" just appended to an in-memory list -- no SQLite file, no connection, no SQL. Asserting on `fake.saved_orders` lets a unit test verify *what* the service tried to persist without spinning up a database, which is the concrete payoff of DIP: tests run in milliseconds and stay deterministic. The exact same `OrderService` instead receives `SqliteOrderRepository()` in production, so the business logic is written and tested once and the storage backend becomes a swappable detail.
 
 > **Common pitfall:** Injecting a fake is only sound if the fake honors the same contract as the real adapter. If `SqliteOrderRepository.save` enforces a NOT NULL column or a uniqueness constraint that `FakeOrderRepository` silently ignores, your tests pass while production rejects the write. Keep fakes faithful, and back them with a small set of integration tests against the real adapter.
 
@@ -758,7 +758,7 @@ print(acct.balance)
 70.0
 ```
 
-**How to read this output:** The caller never inspected `_balance` or applied the overdraft rule -- it just *told* the account to withdraw, and the account enforced its own invariant. The payoff is that the "you cannot overdraw" rule now has exactly one home. In the "ask" version, every place that withdraws must remember to re-check the balance first, and the day someone forgets is the day you ship a negative-balance bug. In interviews this is the concrete answer to "why is an anemic domain model bad?" -- behavior and the data it guards belong together.
+The caller never inspected `_balance` or applied the overdraft rule -- it just *told* the account to withdraw, and the account enforced its own invariant. The payoff is that the "you cannot overdraw" rule now has exactly one home. In the "ask" version, every place that withdraws must remember to re-check the balance first, and the day someone forgets is the day you ship a negative-balance bug. In interviews this is the concrete answer to "why is an anemic domain model bad?" -- behavior and the data it guards belong together.
 
 > **Common pitfall:** Tell-Don't-Ask does not mean "no getters ever." Reporting, serialization, and read-only views legitimately need to read state. The principle targets the case where a caller reads state *in order to make a decision the object should be making itself*. A DTO or read model is allowed to be a bag of data; a domain entity is not.
 
@@ -797,7 +797,7 @@ print(f"debug={DEBUG} db_host={DATABASE_URL.split('@')[-1]}")
 debug=false db_host=prod-db.internal:5432/db
 ```
 
-**How to read this output:** The application code is identical across laptop, CI, staging, and production -- only the injected environment changed, so the same image promoted through the pipeline behaves correctly everywhere (factor V: build once, configure per release). The practical payoff of the whole list is concentrated in factors 3, 6, and 11: **config-from-env + stateless processes + logs-to-stdout** are precisely what make horizontal scaling, container orchestration, and zero-downtime rolling deploys possible. Most "why won't this scale?" or "why does it break behind a load balancer?" incidents trace directly back to a violation -- a session stored in a local dict (breaks factor 6 the moment you add a second replica), a secret baked into the image (factor 3), or a log file the container loses on restart (factor 11).
+The application code is identical across laptop, CI, staging, and production -- only the injected environment changed, so the same image promoted through the pipeline behaves correctly everywhere (factor V: build once, configure per release). The practical payoff of the whole list is concentrated in factors 3, 6, and 11: **config-from-env + stateless processes + logs-to-stdout** are precisely what make horizontal scaling, container orchestration, and zero-downtime rolling deploys possible. Most "why won't this scale?" or "why does it break behind a load balancer?" incidents trace directly back to a violation -- a session stored in a local dict (breaks factor 6 the moment you add a second replica), a secret baked into the image (factor 3), or a log file the container loses on restart (factor 11).
 
 ---
 
@@ -1076,5 +1076,7 @@ The broader principles are decision rules rather than laws, and they trade off a
 Clean and Hexagonal Architecture scale DIP up to whole applications: dependencies point inward, the domain defines ports, infrastructure supplies adapters — adopted progressively, only as complexity demands. Principles tell us what good structure looks like; the next section, 3.2 Design Patterns, catalogs the named, reusable solutions that put them into practice.
 
 *Last reviewed: 2026-06-08*
+
+[← 2.4 Packaging & Tooling](../02-python-deep-knowledge/packaging-and-tooling.md)
 
 **Next:** [3.2 Design Patterns](design-patterns.md)

@@ -20,4 +20,6 @@ Partition by a commonly filtered field such as trading date, then experiment wit
 
 *Last reviewed: 2026-12-17*
 
+[← 13.5 Pandas & Polars Internals](pandas-polars-internals.md)
+
 **Next:** [13.7 Time-Series Processing](time-series-processing.md)

@@ -53,7 +53,7 @@ x-cache: HIT
 vary: accept-encoding
 ```
 
-**How to read this output:** `max-age=31536000, immutable` says "cache for a year and never revalidate" -- safe *only* because the filename is content-hashed (`app.4f3a1c.js`), so a new build produces a new URL rather than mutating this one. `age: 84210` means the CDN has held this object ~23 hours; `x-cache: HIT` confirms it was served from the edge, not the origin. `vary: accept-encoding` tells the CDN to keep separate cached copies for gzip vs brotli vs identity, so a client never receives an encoding it cannot read. The `etag` lets a *revalidating* client send `If-None-Match: "4f3a1c-9e2"` and get a tiny `304 Not Modified` instead of the whole body.
+`max-age=31536000, immutable` says "cache for a year and never revalidate" -- safe *only* because the filename is content-hashed (`app.4f3a1c.js`), so a new build produces a new URL rather than mutating this one. `age: 84210` means the CDN has held this object ~23 hours; `x-cache: HIT` confirms it was served from the edge, not the origin. `vary: accept-encoding` tells the CDN to keep separate cached copies for gzip vs brotli vs identity, so a client never receives an encoding it cannot read. The `etag` lets a *revalidating* client send `If-None-Match: "4f3a1c-9e2"` and get a tiny `304 Not Modified` instead of the whole body.
 
 Key directives, and when each is right:
 
@@ -210,5 +210,7 @@ Finally, the two failure modes under load. A stampede is synchronized expiry in 
 This also closes Chapter 6. We have estimated load on the back of an envelope, chosen architectures and data stores, and layered caches in front of them; the design exists on paper. The next problem is running it. Chapter 7 turns to infrastructure and operations, beginning with 7.1 Containerization -- how the services we have been designing are packaged, isolated, and shipped.
 
 *Last reviewed: 2026-06-08*
+
+[← 6.4 Back-of-Envelope Calculations](back-of-envelope.md)
 
 **Next:** [7.1 Containerization](../07-infrastructure-devops/containerization.md)

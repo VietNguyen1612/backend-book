@@ -36,4 +36,6 @@ NumPy compares broadcasting dimensions from the right. A vector of length M scal
 
 *Last reviewed: 2026-12-17*
 
+[← 13.3 NumPy Memory Layout](numpy-memory-layout.md)
+
 **Next:** [13.5 Pandas & Polars Internals](pandas-polars-internals.md)

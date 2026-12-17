@@ -41,7 +41,7 @@ LIMIT 5;
  sessions    |     980 | 7664 kB  | 410 MB
 ```
 
-**How to read this output:** Compare `cached` against `total` per table. `users` is 100% cached (32 MB of 32 MB) -- every query against it is served from RAM. `order_items` has only 145 MB of 1.2 GB resident, so range scans over it will trigger disk reads and run inconsistently depending on what got evicted. This view is the concrete way to answer "is `shared_buffers` big enough for my working set?" -- if your hot tables are chronically under-cached and the box has spare RAM, that is your signal to raise `shared_buffers` (a common starting point is ~25% of system memory, leaving the rest for the OS page cache). Sizing it to fit the working set, not the whole database, is the real goal.
+Compare `cached` against `total` per table. `users` is 100% cached (32 MB of 32 MB) -- every query against it is served from RAM. `order_items` has only 145 MB of 1.2 GB resident, so range scans over it will trigger disk reads and run inconsistently depending on what got evicted. This view is the concrete way to answer "is `shared_buffers` big enough for my working set?" -- if your hot tables are chronically under-cached and the box has spare RAM, that is your signal to raise `shared_buffers` (a common starting point is ~25% of system memory, leaving the rest for the OS page cache). Sizing it to fit the working set, not the whole database, is the real goal.
 
 ### Write-Ahead Log (WAL)
 
@@ -67,7 +67,7 @@ FROM pg_stat_bgwriter;
             14820  |            3120 |           48201334 |       2104998 |        18044510
 ```
 
-**How to read this output:** `checkpoints_timed` (triggered by `checkpoint_timeout`) versus `checkpoints_req` (forced because `max_wal_size` filled up first) is the headline. Here ~17% of checkpoints are *requested* rather than timed, which means write bursts are filling the WAL faster than the timeout fires -- raising `max_wal_size` would smooth the I/O into fewer, scheduled checkpoints. The `buffers_backend` number being high (dirty pages flushed by ordinary backends rather than the background writer or checkpointer) is a classic sign that foreground queries are doing flush work they should not, hurting latency. `fsync = off` would make all of this faster and is a guaranteed way to corrupt your database on a crash -- never do it on real data.
+`checkpoints_timed` (triggered by `checkpoint_timeout`) versus `checkpoints_req` (forced because `max_wal_size` filled up first) is the headline. Here ~17% of checkpoints are *requested* rather than timed, which means write bursts are filling the WAL faster than the timeout fires -- raising `max_wal_size` would smooth the I/O into fewer, scheduled checkpoints. The `buffers_backend` number being high (dirty pages flushed by ordinary backends rather than the background writer or checkpointer) is a classic sign that foreground queries are doing flush work they should not, hurting latency. `fsync = off` would make all of this faster and is a guaranteed way to corrupt your database on a crash -- never do it on real data.
 
 ### Heap, TIDs, and the Clustered-Index Contrast
 
@@ -177,7 +177,7 @@ WHERE "users"."created_at" > 2025-01-01 GROUP BY "users"."id", "users"."email"
 ORDER BY "order_count" DESC LIMIT 10
 ```
 
-**How to read this output:** `top_users.query` is the single most useful debugging trick when an ORM query is mysteriously slow -- it lets you paste the generated SQL straight into `EXPLAIN ANALYZE`. Notice Django emits a `LEFT OUTER JOIN` (not an inner join) because `annotate(Count(...))` must still count users who have zero orders; if you intended an inner join you would need an explicit `.filter()`. The datetime appears unquoted here because `.query` is a developer-facing approximation -- never copy it into application code as a string, since that would expose you to SQL injection; let the ORM parameterize it.
+`top_users.query` is the single most useful debugging trick when an ORM query is mysteriously slow -- it lets you paste the generated SQL straight into `EXPLAIN ANALYZE`. Notice Django emits a `LEFT OUTER JOIN` (not an inner join) because `annotate(Count(...))` must still count users who have zero orders; if you intended an inner join you would need an explicit `.filter()`. The datetime appears unquoted here because `.query` is a developer-facing approximation -- never copy it into application code as a string, since that would expose you to SQL injection; let the ORM parameterize it.
 
 ### Seq Scan vs Index Scan
 
@@ -212,7 +212,7 @@ With the covering index in place, the plan reports an index-only scan:
  Execution Time: 0.041 ms
 ```
 
-**How to read this output:** The node type `Index Only Scan` (not the usual `Index Scan`) is the proof that PostgreSQL answered the query entirely from the index without touching the table heap. The line to watch is `Heap Fetches: 0` -- it means every matching page was marked all-visible in the visibility map, so zero random heap reads were needed. In a hot read path (think a dashboard hitting this query thousands of times a second) eliminating heap fetches is what turns a "fast" query into a "free" one. If you instead see a high `Heap Fetches` count, the table needs a `VACUUM` to refresh its visibility map, otherwise the covering index buys you nothing.
+The node type `Index Only Scan` (not the usual `Index Scan`) is the proof that PostgreSQL answered the query entirely from the index without touching the table heap. The line to watch is `Heap Fetches: 0` -- it means every matching page was marked all-visible in the visibility map, so zero random heap reads were needed. In a hot read path (think a dashboard hitting this query thousands of times a second) eliminating heap fetches is what turns a "fast" query into a "free" one. If you instead see a high `Heap Fetches` count, the table needs a `VACUUM` to refresh its visibility map, otherwise the covering index buys you nothing.
 
 ### Query Planner and Statistics
 
@@ -241,7 +241,7 @@ This returns one row summarizing the table's maintenance history:
  orders  | 2025-06-04 09:12:33 | 2025-06-03 22:41:07 |      48213 |       1502
 ```
 
-**How to read this output:** `last_analyze` is the last *manual* `ANALYZE`; `last_autoanalyze` is the last one autovacuum ran on its own -- if both are `NULL`, the planner has never seen real statistics for this table and is guessing, which is a classic root cause of a sudden bad plan after a bulk load. `n_dead_tup` relative to `n_live_tup` tells you how much bloat has built up; here ~3% dead is healthy. In an interview, knowing to check this view first (rather than blaming the query) signals real operational experience.
+`last_analyze` is the last *manual* `ANALYZE`; `last_autoanalyze` is the last one autovacuum ran on its own -- if both are `NULL`, the planner has never seen real statistics for this table and is guessing, which is a classic root cause of a sudden bad plan after a bulk load. `n_dead_tup` relative to `n_live_tup` tells you how much bloat has built up; here ~3% dead is healthy.
 
 Autovacuum runs `ANALYZE` automatically, but after bulk loads or major data changes, you should run it manually. You can also increase the statistics target for columns with unusual distributions:
 
@@ -290,7 +290,7 @@ A result on a real database might look like:
  order_items  |    45120 |    33890 |              11230 | 612 MB
 ```
 
-**How to read this output:** Each row is a large table the planner keeps reading end-to-end. `audit_log` with 182k sequential scans against a 1.2 GB table is an alarm bell -- some hot query is missing an index, and every execution drags the whole table through memory. This view is your triage list: start at the top, find the offending query (via `pg_stat_statements`), and add the index. Note the caveat -- a high `seq_scan` count is fine for a tiny lookup table the planner reads in full on purpose; that is why the query filters to tables over 10 MB.
+Each row is a large table the planner keeps reading end-to-end. `audit_log` with 182k sequential scans against a 1.2 GB table is an alarm bell -- some hot query is missing an index, and every execution drags the whole table through memory. This view is your triage list: start at the top, find the offending query (via `pg_stat_statements`), and add the index. Note the caveat -- a high `seq_scan` count is fine for a tiny lookup table the planner reads in full on purpose; that is why the query filters to tables over 10 MB.
 
 **N+1 queries** occur when code fetches a list of objects and then issues a separate query for each related object. This is extremely common in ORM-based code. In Django, use `select_related` (for ForeignKey / OneToOne, performs a JOIN) and `prefetch_related` (for ManyToMany / reverse ForeignKey, performs a separate IN query):
 
@@ -479,7 +479,7 @@ On a well-ordered events table the plan looks like:
  Execution Time: 6.610 ms
 ```
 
-**How to read this output:** BRIN always drives a `Bitmap Heap Scan` with a `Recheck Cond`, because the index only knows the min/max of each block range -- it can rule blocks out but cannot confirm individual rows, so PostgreSQL must re-test every row in the surviving blocks. `Heap Blocks: lossy=64` and `Rows Removed by Index Recheck: 1287` quantify that overhead: 64 block ranges were scanned and 1,287 rows were read only to be discarded. That waste is acceptable here because the index itself is a few kilobytes instead of hundreds of megabytes. The whole bet pays off only while the data stays physically ordered by `created_at` -- if you see `Rows Removed by Index Recheck` explode into the millions, the table has been updated out of order and the BRIN index has degraded into a near-full scan.
+BRIN always drives a `Bitmap Heap Scan` with a `Recheck Cond`, because the index only knows the min/max of each block range -- it can rule blocks out but cannot confirm individual rows, so PostgreSQL must re-test every row in the surviving blocks. `Heap Blocks: lossy=64` and `Rows Removed by Index Recheck: 1287` quantify that overhead: 64 block ranges were scanned and 1,287 rows were read only to be discarded. That waste is acceptable here because the index itself is a few kilobytes instead of hundreds of megabytes. The whole bet pays off only while the data stays physically ordered by `created_at` -- if you see `Rows Removed by Index Recheck` explode into the millions, the table has been updated out of order and the BRIN index has degraded into a near-full scan.
 
 BRIN indexes shine for append-only tables (logs, events, metrics) where the physical order matches the column order. If rows are inserted out of order or frequently updated, BRIN becomes ineffective because each block range will have wide min/max boundaries, causing many false positives.
 
@@ -567,45 +567,44 @@ ACID is the set of guarantees that relational databases provide for transactions
 
 **Durability** means once a transaction is committed, its changes survive any subsequent crash, power failure, or system error. PostgreSQL achieves this by writing changes to the Write-Ahead Log (WAL) before acknowledging the commit.
 
-```sql
-BEGIN;
-  UPDATE accounts SET balance = balance - 500 WHERE id = 1;
-  UPDATE accounts SET balance = balance + 500 WHERE id = 2;
+A transfer must conserve funds. Two successful SQL statements alone cannot guarantee that. An UPDATE matching zero rows is legal. Loading the same account twice into separate objects and saving both can even increase its balance.
 
-  -- If either UPDATE fails, or the application calls ROLLBACK,
-  -- neither account is modified.
-COMMIT;
-```
-
-In Django:
+In the [bookstore lab](../../start.md), Account has a nonnegative balance constraint. The service requires two distinct accounts and a positive number of cents in one currency. Acquire both locks in primary key order for transfers in either direction.
 
 ```python
 from django.db import transaction
 
-# Using the decorator
-@transaction.atomic
-def transfer_funds(from_id, to_id, amount):
-    sender = Account.objects.select_for_update().get(id=from_id)
-    receiver = Account.objects.select_for_update().get(id=to_id)
+from .models import Account, Book, Receipt, Reservation
 
-    if sender.balance < amount:
+
+@transaction.atomic
+def transfer_funds(sender_id: int, receiver_id: int, amount_cents: int):
+    if type(amount_cents) is not int or amount_cents <= 0:
+        raise ValueError("Expected a positive amount in cents")
+    if sender_id == receiver_id:
+        raise ValueError("Choose two different accounts")
+
+    accounts = {
+        row.pk: row
+        for row in Account.objects.select_for_update()
+        .filter(pk__in=[sender_id, receiver_id])
+        .order_by("pk")
+    }
+    if len(accounts) != 2:
+        raise Account.DoesNotExist
+    sender, receiver = accounts[sender_id], accounts[receiver_id]
+    if sender.balance_cents < amount_cents:
         raise ValueError("Insufficient funds")
 
-    sender.balance -= amount
-    sender.save()
-    receiver.balance += amount
-    receiver.save()
-
-# Using the context manager
-def transfer_funds_v2(from_id, to_id, amount):
-    with transaction.atomic():
-        sender = Account.objects.select_for_update().get(id=from_id)
-        receiver = Account.objects.select_for_update().get(id=to_id)
-        sender.balance -= amount
-        sender.save()
-        receiver.balance += amount
-        receiver.save()
+    sender.balance_cents -= amount_cents
+    receiver.balance_cents += amount_cents
+    sender.save(update_fields=["balance_cents"])
+    receiver.save(update_fields=["balance_cents"])
 ```
+
+Try moving 10 cents from account A to itself. Expect rejection and no balance change. Then start two withdrawals of 80 cents from a balance of 100. Only one can succeed. Check the total across all accounts after both finish.
+
+This service illustrates database atomicity. Before exposing a transfer API, authenticate the sender, authorize the debit, record a ledger entry and protect retries with an [idempotency key](../05-api-design/restful-apis.md#idempotency). Retry deadlocks or serialization failures with a bounded retry of the whole transaction.
 
 ### Isolation Levels
 
@@ -686,7 +685,7 @@ DETAIL:  Reason code: Canceled on identification as a pivot, during commit attem
 HINT:  The transaction might succeed if retried.
 ```
 
-**How to read this output:** This is the error your application must be prepared to catch under `SERIALIZABLE`. The HINT is the key operational instruction -- a serialization failure is *not* a bug, it is the database telling you it prevented an anomaly and you should simply retry the transaction. Any code path running at Serializable must wrap its transaction in a retry loop (with a small bounded number of attempts); forgetting that retry loop is the most common mistake when teams reach for Serializable to fix write skew. The alternative, if you want to stay at a weaker isolation level, is to *materialize the conflict* -- e.g. `SELECT ... FOR UPDATE` the rows you counted, so the two transactions actually contend on the same locks.
+This is the error your application must be prepared to catch under `SERIALIZABLE`. The HINT is the key operational instruction -- a serialization failure is *not* a bug, it is the database telling you it prevented an anomaly and you should simply retry the transaction. Any code path running at Serializable must wrap its transaction in a retry loop (with a small bounded number of attempts); forgetting that retry loop is the most common mistake when teams reach for Serializable to fix write skew. The alternative, if you want to stay at a weaker isolation level, is to *materialize the conflict* -- e.g. `SELECT ... FOR UPDATE` the rows you counted, so the two transactions actually contend on the same locks.
 
 ### MVCC (Multi-Version Concurrency Control)
 
@@ -736,7 +735,7 @@ The output ranks your most bloated tables:
  orders       |    1500000 |     180000 |    12.00
 ```
 
-**How to read this output:** `dead_pct` over 100 (like `sessions` at 500%) means dead tuples vastly outnumber live ones -- the table is mostly garbage and every scan wastes I/O reading tombstones autovacuum has not reclaimed yet. This is the signature of a high-churn table (a session store hammered by UPDATEs) whose autovacuum settings are too lax, which is exactly why the next snippet tunes them. A bloated table also bloats its indexes and degrades the planner's row estimates, so chronic high `dead_pct` quietly poisons performance across the board.
+`dead_pct` over 100 (like `sessions` at 500%) means dead tuples vastly outnumber live ones -- the table is mostly garbage and every scan wastes I/O reading tombstones autovacuum has not reclaimed yet. This is the signature of a high-churn table (a session store hammered by UPDATEs) whose autovacuum settings are too lax, which is exactly why the next snippet tunes them. A bloated table also bloats its indexes and degrades the planner's row estimates, so chronic high `dead_pct` quietly poisons performance across the board.
 
 ```sql
 -- Tune autovacuum for a specific high-churn table
@@ -1091,7 +1090,7 @@ The org-tree query returns each employee with their depth in the hierarchy, and 
 (31 rows)
 ```
 
-**How to read this output:** The `depth` column is computed by the recursion itself -- the base case seeds `depth = 0` (the CEO), and each recursive step adds 1, so `depth` literally counts how many management levels separate a person from the root. The `UNION ALL` (not `UNION`) is essential: it skips the duplicate-elimination pass, which is both faster and required for the recursion to terminate naturally. The date-series trick is the standard way to "fill gaps" -- LEFT JOIN your sparse data onto this generated calendar so days with zero activity still appear as rows instead of vanishing.
+The `depth` column is computed by the recursion itself -- the base case seeds `depth = 0` (the CEO), and each recursive step adds 1, so `depth` literally counts how many management levels separate a person from the root. The `UNION ALL` (not `UNION`) is essential: it skips the duplicate-elimination pass, which is both faster and required for the recursion to terminate naturally. The date-series trick is the standard way to "fill gaps" -- LEFT JOIN your sparse data onto this generated calendar so days with zero activity still appear as rows instead of vanishing.
 
 > **Common pitfall:** A recursive CTE with no terminating condition (here, the `WHERE dt < ...` guard) loops forever. PostgreSQL will run until it exhausts memory or `temp_file_limit`, so always make sure the recursive arm shrinks toward a stopping point.
 
@@ -1194,7 +1193,7 @@ CREATE INDEX idx_products_attrs_pathops ON products USING gin (attributes jsonb_
 ```python
 # Django: JSONB queries using JSONField
 from django.db.models import Q
-from django.contrib.postgres.fields import JSONField  # or models.JSONField in Django 3.1+
+from django.db import models
 
 class Product(models.Model):
     name = models.CharField(max_length=255)
@@ -1341,5 +1340,7 @@ Correctness under concurrency has its own decision rules. Read Committed serves 
 Sometimes, though, the relational model genuinely is the wrong fit — and knowing when is the subject of 4.2 NoSQL & Specialized Databases.
 
 *Last reviewed: 2026-06-08*
+
+[← 3.3 Architectural Styles](../03-software-architecture/architectural-styles.md)
 
 **Next:** [4.2 NoSQL & Specialized Databases](nosql-and-specialized.md)

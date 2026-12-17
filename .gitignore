@@ -35,3 +35,7 @@ __pycache__/
 # --- OS / editor noise ---
 .DS_Store
 Thumbs.db
+.venv/
+.env
+*.sqlite3
+*.dump

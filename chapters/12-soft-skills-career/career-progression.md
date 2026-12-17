@@ -351,4 +351,6 @@ This section also closes the core book. We began with computer science fundament
 
 *Last reviewed: 2026-06-08*
 
+[← 12.1 Communication](communication.md)
+
 **Next:** [Optional Chapter 13 — Data-Intensive Computing](../13-data-intensive-computing/README.md) or [Back to Book Index](../../README.md)

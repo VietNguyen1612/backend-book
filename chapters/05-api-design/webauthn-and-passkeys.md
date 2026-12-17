@@ -228,4 +228,6 @@ This closes Chapter 5: we have moved from designing API surfaces, through integr
 
 *Last reviewed: 2026-06-08*
 
+[← 5.3 Authentication & Authorization](authentication-and-authorization.md)
+
 **Next:** [6.1 Scalability](../06-system-design/scalability.md)

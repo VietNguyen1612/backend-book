@@ -61,6 +61,6 @@ Going a level deeper than the caching patterns in 6.1, into the mechanics you tu
 
 ## Homework
 
-Hands-on exercises for this chapter -- see [homework/questions.md](homework/questions.md). Skeleton files (`hw_*.py`) live alongside the questions in the [`homework/`](homework/) folder.
+Hands-on exercises for this chapter -- see [homework/questions.md](homework/questions.md). Skeleton files (`hw_*.py`) live alongside the questions in the homework folder.
 
 [Back to Book Index](../../README.md)

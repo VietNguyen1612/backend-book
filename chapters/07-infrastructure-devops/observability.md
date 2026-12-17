@@ -303,7 +303,7 @@ http_request_duration_seconds_count{path="/api/v1/orders"} 91932
 db_pool_active_connections 14
 ```
 
-**How to read this output:** Each `# HELP`/`# TYPE` pair documents a metric so Prometheus knows how to treat it. The label sets in `{...}` create separate time series — `http_requests_total` is split per method, path, and status so you can compute per-endpoint error rates later. The histogram is the subtle one: each `_bucket{le="..."}` is a *cumulative* counter of observations at or below that boundary (`le` = "less than or equal"), plus a `_sum` and `_count`. Prometheus stores only these raw counters; the P95/P99 percentiles are reconstructed at query time with `histogram_quantile()`. This is why a single scrape is just an instantaneous snapshot of counters — the interesting signal comes from `rate()` over time, not the absolute numbers.
+Each `# HELP`/`# TYPE` pair documents a metric so Prometheus knows how to treat it. The label sets in `{...}` create separate time series — `http_requests_total` is split per method, path, and status so you can compute per-endpoint error rates later. The histogram is the subtle one: each `_bucket{le="..."}` is a *cumulative* counter of observations at or below that boundary (`le` = "less than or equal"), plus a `_sum` and `_count`. Prometheus stores only these raw counters; the P95/P99 percentiles are reconstructed at query time with `histogram_quantile()`. This is why a single scrape is just an instantaneous snapshot of counters — the interesting signal comes from `rate()` over time, not the absolute numbers.
 
 > **Common pitfall:** Every distinct label value creates a new time series. Putting high-cardinality values (user IDs, request IDs, raw URLs with query strings) into labels causes a "cardinality explosion" that can OOM Prometheus. Keep labels bounded — normalize `/orders/12345` to a templated `/orders/{id}` before it becomes a label.
 
@@ -457,7 +457,7 @@ sum(rate(http_requests_total[5m])) by (status_code)
 **Error Rate:**
 
 ```promql
-# Error rate as a percentage (5xx responses / total responses)
+# Error rate as a ratio (0.05 means 5%). Format as a fraction in Grafana.
 sum(rate(http_requests_total{status_code=~"5.."}[5m]))
 /
 sum(rate(http_requests_total[5m]))
@@ -497,7 +497,7 @@ Run in Grafana's Explore view (or `curl` against Prometheus's `/api/v1/query`), 
 {path="/api/v1/health"}    0.003
 ```
 
-**How to read this output:** Values are in seconds, so `/api/v1/search` has a P99 of ~1.87s — one in a hundred search requests takes that long, even though the median is likely far lower. This is exactly the tail that an average would hide, and it is the number you compare against your SLO. In an interview, the key point is that `histogram_quantile` interpolates *within* the bucket that crosses the target quantile, so your percentile is only as precise as your bucket boundaries: if your largest finite bucket is `le="1.0"` but real latency reaches 5s, everything piles into `+Inf` and P99 is reported as effectively unbounded. Choose buckets that bracket your expected latency range.
+Values are in seconds, so `/api/v1/search` has a P99 of ~1.87s — one in a hundred search requests takes that long, even though the median is likely far lower. This is exactly the tail that an average would hide, and it is the number you compare against your SLO.
 
 **Resource Utilization:**
 
@@ -658,5 +658,7 @@ This closes Chapter 7: we can now build images, orchestrate them, deploy them sa
 ---
 
 *Last reviewed: 2026-06-08*
+
+[← 7.2 CI/CD & Deployment](cicd-and-deployment.md)
 
 **Next:** [8.1 Application Security](../08-security/application-security.md)

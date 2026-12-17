@@ -29,4 +29,6 @@ If you scan a large column repeatedly, packing it can improve cache locality. Fo
 
 *Last reviewed: 2026-12-17*
 
+[← 13.2 Numerical Stability](numerical-stability.md)
+
 **Next:** [13.4 Vectorization](vectorization.md)

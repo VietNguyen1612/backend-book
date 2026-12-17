@@ -2,11 +2,18 @@
 
 # 1.1 Data Structures
 
-Every backend system, no matter how elaborate its architecture, ultimately comes down to arranging data in memory and moving it around. The data structures we choose determine whether an API endpoint responds in two milliseconds or two seconds, whether a cache fits in RAM or spills onto disk, and whether a service survives a traffic spike or falls over. Many production incidents that look like infrastructure problems are really data structure problems in disguise: a membership check against a growing list that quietly turned O(n), a hash table degraded by adversarial keys, a database query that cannot use its B-Tree index. This section — the opening of the book — is where we build the vocabulary that everything later rests on, from database internals to distributed caches.
+An API checks whether an email is already registered. With a hundred users, scanning a list feels instant. With a million users, every unsuccessful search examines a million entries. What changes if we keep a set instead?
 
-By the end of this section, you should be able to answer questions like: why is appending to a Python list cheap even though arrays are fixed-size? When does a dictionary's O(1) promise break down, and how can an attacker exploit that? Why do databases index with B-Trees rather than hash tables or binary search trees? How does a cache decide what to evict, and how can a system count a billion unique visitors in twelve kilobytes of memory? These are not interview trivia; they are the mechanics behind the tools you operate every day.
+```python
+emails = [f"reader{i}@example.org" for i in range(100_000)]
+lookup = set(emails)
+assert "new@example.org" not in emails
+assert "new@example.org" not in lookup
+```
 
-We begin with arrays and linked lists, the two fundamental memory layouts from which everything else is built. We then turn to hash tables, the workhorse of associative lookup, including Python's dict internals and the distributed-systems technique of consistent hashing. From there we move to trees, which restore the ordering that hash tables sacrifice and power every database index, and then to graphs, the structure behind dependency resolution, routing, and workflow orchestration. We close with advanced data structures — skip lists, Bloom filters, HyperLogLog, LRU caches, and Union-Find — the specialized tools that trade a little generality (or a little exactness) for dramatic gains in space and time.
+Measure repeated lookups separately from building the set. The list scans in linear time. The set uses additional memory for typically constant-time lookups. In a database, a unique index enforces uniqueness even if two requests check at the same time.
+
+Start with arrays and hash tables. Return to trees after learning SQL indexes and to probabilistic structures after building a cache.
 
 ## Arrays & Linked Lists
 
@@ -63,7 +70,7 @@ At length 32: size changed from 312 to 376 bytes
 At length 40: size changed from 376 to 472 bytes
 ```
 
-**How to read this output:** The size jumps happen in chunks (here at lengths 4, 8, 16, 24, 32, 40), not on every single `append`. Each jump is the moment Python's internal buffer filled up and was reallocated to a larger one — the backing buffer's capacity grows geometrically (4, 8, 16, 24, 32, 40, 52, ... on this 64-bit build) as the amortized over-allocation in action. Between jumps, `append` is touching pre-reserved slots and costs O(1). This is why `list.append` in a hot loop is cheap: you pay the occasional O(n) copy, but it is spread thin across many appends. In production, if you already know the final size, building via a list comprehension or pre-sizing avoids these intermediate reallocations entirely.
+The size jumps happen in chunks (here at lengths 4, 8, 16, 24, 32, 40), not on every single `append`. Each jump is the moment Python's internal buffer filled up and was reallocated to a larger one — the backing buffer's capacity grows geometrically (4, 8, 16, 24, 32, 40, 52, ... on this 64-bit build) as the amortized over-allocation in action. Between jumps, `append` is touching pre-reserved slots and costs O(1). This is why `list.append` in a hot loop is cheap: you pay the occasional O(n) copy, but it is spread thin across many appends. In production, if you already know the final size, building via a list comprehension or pre-sizing avoids these intermediate reallocations entirely.
 
 **Cache locality** is another critical advantage of arrays. Because elements are stored contiguously, accessing sequential elements loads them into the CPU cache together (a single cache line is typically 64 bytes). This makes iterating over arrays significantly faster in practice than iterating over linked lists, even when the theoretical Big-O is the same.
 
@@ -382,7 +389,7 @@ insert "mango"  -> t1[3] is "grape", evict, place "mango"; "grape" -> t2[1]
 insert "kiwi"   -> 32 kicks without settling -> returns False (rehash needed)
 ```
 
-**How to read this output:** Most inserts touch only one or two slots, but the last line is the failure mode that defines cuckoo hashing in practice: a long eviction chain that never finds an empty home. Returning `False` is the signal to rehash the whole table with fresh hash functions. In an interview the key point is the *asymmetry* — you accept occasional expensive inserts (and a capped load factor) to buy a hard ceiling of two reads per lookup, which is why cuckoo hashing shows up where predictable, bounded lookup latency matters (hardware routers, the **cuckoo filter** mentioned later in this chapter, some in-memory caches).
+Most inserts touch only one or two slots, but the last line is the failure mode that defines cuckoo hashing in practice: a long eviction chain that never finds an empty home. Returning `False` is the signal to rehash the whole table with fresh hash functions.
 
 ### Hash Flooding (Algorithmic Complexity Attack)
 
@@ -410,7 +417,7 @@ $ python -c 'print(hash("attacker-controlled-key"))'
  6921321756752984419
 ```
 
-**How to read this output:** The *same string* hashes to a *different* value in each process — that randomization is the defense. Because the seed is secret and changes per process, an attacker can no longer construct a set of keys guaranteed to collide. The flip side is the operational gotcha: do **not** rely on `hash()` (or dict iteration order derived from it) being stable across runs — that is why you cannot persist or shard on raw `hash()` values, and why reproducible tests set `PYTHONHASHSEED=0` to pin the seed. (Note the seed protects only hashing of `str`/`bytes`; ints hash to themselves, so integer-keyed dicts are not covered — but integer keys are rarely attacker-shaped.)
+The *same string* hashes to a *different* value in each process — that randomization is the defense. Because the seed is secret and changes per process, an attacker can no longer construct a set of keys guaranteed to collide. The flip side is the operational gotcha: do **not** rely on `hash()` (or dict iteration order derived from it) being stable across runs — that is why you cannot persist or shard on raw `hash()` values, and why reproducible tests set `PYTHONHASHSEED=0` to pin the seed. (Note the seed protects only hashing of `str`/`bytes`; ints hash to themselves, so integer-keyed dicts are not covered — but integer keys are rarely attacker-shaped.)
 
 > **Common pitfall:** Treating `hash()` as a stable fingerprint — using it as a cache key written to disk, a shard selector, or a value compared across processes. SipHash randomization means it changes every run. Use an explicit, stable hash (`hashlib.sha256`, `zlib.crc32`) for anything that must survive a restart or be consistent across machines.
 
@@ -1221,7 +1228,7 @@ This prints:
 CacheInfo(hits=98, misses=101, maxsize=128, currsize=101)
 ```
 
-**How to read this output:** The first line is the 100th Fibonacci number, returned essentially instantly — without memoization, naive recursion would make ~10^21 calls and never finish. The `CacheInfo` line is the real lesson: `misses=101` means each of the 101 distinct `n` values (0 through 100) was computed exactly once, while `hits=98` counts the calls that found their result already cached. That near-1:1 ratio is the signature of a well-memoized recursion turning exponential work into linear. In production, `cache_info()` is how you confirm a cache is actually earning its keep — a high miss rate with low hits usually means your cache key has too much variation (e.g. caching on a timestamp) and the cache is pure overhead.
+The first line is the 100th Fibonacci number, returned essentially instantly — without memoization, naive recursion would make ~10^21 calls and never finish. The `CacheInfo` line is the real lesson: `misses=101` means each of the 101 distinct `n` values (0 through 100) was computed exactly once, while `hits=98` counts the calls that found their result already cached. That near-1:1 ratio is the signature of a well-memoized recursion turning exponential work into linear. In production, `cache_info()` is how you confirm a cache is actually earning its keep — a high miss rate with low hits usually means your cache key has too much variation (e.g. caching on a timestamp) and the cache is pure overhead.
 
 ```python
 # Manual LRU Cache implementation using OrderedDict
@@ -1341,5 +1348,7 @@ The recurring lesson of this section is that every data structure is a bargain: 
 Choosing among these structures requires a shared language for comparing their costs — what O(log n) really buys you, and when constant factors overwhelm asymptotics — which is exactly where we turn next, in 1.2 Algorithms & Complexity.
 
 *Last reviewed: 2026-06-08*
+
+[← Chapter 0. Build your first backend](../../start.md)
 
 **Next:** [1.2 Algorithms & Complexity](algorithms-and-complexity.md)

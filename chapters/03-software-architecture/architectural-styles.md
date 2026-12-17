@@ -593,41 +593,20 @@ Dead letter queues (DLQs) are essential: when a consumer fails to process a mess
 
 In an event-driven system, events may be delivered **more than once** (at-least-once delivery). Consumers must handle duplicates gracefully.
 
-```python
-class IdempotentOrderHandler:
-    """Processes each event exactly once using an idempotency key."""
+A local set forgets its contents on restart. A shared cache still leaves a gap if a worker crashes after the business change and before recording the ID. For a local database effect, commit the event receipt and the change together.
 
-    def __init__(self, processed_events_store: set):
-        self._processed = processed_events_store
-
-    def handle(self, event: dict) -> None:
-        event_id = event["event_id"]
-
-        # Check if already processed
-        if event_id in self._processed:
-            print(f"Skipping duplicate event {event_id}")
-            return
-
-        # Process the event
-        self._do_process(event)
-
-        # Mark as processed
-        self._processed.add(event_id)
-
-    def _do_process(self, event: dict) -> None:
-        print(f"Processing order {event['order_id']}")
-
-
-# In production, _processed would be a database table or Redis set
-processed = set()
-handler = IdempotentOrderHandler(processed)
-
-event = {"event_id": "evt-001", "order_id": "ORD-123", "type": "OrderPlaced"}
-handler.handle(event)  # Processing order ORD-123
-handler.handle(event)  # Skipping duplicate event evt-001
+```text
+BEGIN
+  insert (consumer, provider, event_id) into inbox under a unique constraint
+  on conflict, compare the stored payload digest
+    reject changed input, otherwise acknowledge the existing result after commit
+  on successful insert, apply the business update
+  insert any outgoing notifications into the outbox
+COMMIT
+acknowledge delivery
 ```
 
-Design every consumer to be idempotent: use idempotency keys, check if the operation has already been performed, and make operations naturally idempotent where possible (e.g., `SET balance = 100` is idempotent; `SET balance = balance + 50` is not).
+If the update fails, roll back the inbox row too. If the acknowledgement is lost, a retry sees the committed ID. For external effects use a stable downstream key and reconcile uncertain outcomes. Trace the [webhook receiver](../05-api-design/beyond-rest.md#webhooks) and the [reservation service](../05-api-design/restful-apis.md#idempotency) to compare durable acceptance with completed work.
 
 ### Three Flavors of "Event"
 
@@ -1104,7 +1083,7 @@ Running this prints:
 [Notifications] Sending tracking info for 1Z999
 ```
 
-**How to read this output:** Each line comes from a *different* bounded context reacting to a fact that already happened, without the publisher knowing or caring who is listening. The Ordering context never imports `BillingEventHandler` or `ShippingEventHandler`; it just emits `OrderPlaced` and moves on. That is the whole point of domain events -- adding a new reaction (say, a `FraudCheckHandler` on `OrderPlaced`) means writing one new handler, with zero edits to the order-placing code. The past-tense names (`OrderPlaced`, not `PlaceOrder`) reinforce that handlers receive *facts*, not commands they could refuse. In a real system this dispatcher is replaced by a message bus, but the decoupling guarantee is identical.
+Each line comes from a *different* bounded context reacting to a fact that already happened, without the publisher knowing or caring who is listening. The Ordering context never imports `BillingEventHandler` or `ShippingEventHandler`; it just emits `OrderPlaced` and moves on. That is the whole point of domain events -- adding a new reaction (say, a `FraudCheckHandler` on `OrderPlaced`) means writing one new handler, with zero edits to the order-placing code. The past-tense names (`OrderPlaced`, not `PlaceOrder`) reinforce that handlers receive *facts*, not commands they could refuse. In a real system this dispatcher is replaced by a message bus, but the decoupling guarantee is identical.
 
 > **Common pitfall:** In-process handlers like these run synchronously inside the same transaction, so a slow or failing handler can stall or roll back the original operation. Once you have more than a couple of consumers, publish to a real bus and let each context process the event in its own transaction.
 
@@ -1439,5 +1418,7 @@ This closes Chapter 3. We have moved from architecture principles, through desig
 ---
 
 *Last reviewed: 2026-06-08*
+
+[← 3.2 Design Patterns](design-patterns.md)
 
 **Next:** [4.1 Relational Databases (PostgreSQL Focus)](../04-databases-and-data/relational-databases.md)

@@ -773,4 +773,6 @@ This closes Chapter 10: technical leadership gave you the influence to carry dec
 
 *Last reviewed: 2026-06-08*
 
+[← 10.1 Technical Leadership](technical-leadership.md)
+
 **Next:** [11.1 Django Specifics (Transferable Concepts)](../11-django-web-frameworks/django-specifics.md)

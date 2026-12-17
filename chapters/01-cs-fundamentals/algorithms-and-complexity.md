@@ -187,7 +187,7 @@ print(longest_unique_substring("bbbbb"))      # 1  ("b")
 1
 ```
 
-**How to read this output:** Each character is added once (by `right`) and removed at most once (by advancing `left`), so the whole scan is O(n) even though it *feels* like it re-examines characters. This is the exact structure behind **rate-limiting sliding windows** and **time-windowed aggregations** in backend systems: you keep a running window over a stream and update it incrementally instead of recomputing from scratch on every event.
+Each character is added once (by `right`) and removed at most once (by advancing `left`), so the whole scan is O(n) even though it *feels* like it re-examines characters. This is the exact structure behind **rate-limiting sliding windows** and **time-windowed aggregations** in backend systems: you keep a running window over a stream and update it incrementally instead of recomputing from scratch on every event.
 
 ### Binary Search on the Answer
 
@@ -294,7 +294,7 @@ print(single_number([4, 1, 2, 1, 2]))  # 4
 4
 ```
 
-**How to read this output:** The XOR scan finds the unpaired number in a single O(n) pass with O(1) memory — no hash set needed — because `a ^ a == 0` and XOR is commutative, so every duplicated value cancels itself out and only the singleton remains. Bit tricks like this and `x & (x-1)` are the backbone of **permission/flag fields** (a single integer column encoding many booleans), **bitset-based filters**, and compact data structures where memory and cache footprint dominate.
+The XOR scan finds the unpaired number in a single O(n) pass with O(1) memory — no hash set needed — because `a ^ a == 0` and XOR is commutative, so every duplicated value cancels itself out and only the singleton remains. Bit tricks like this and `x & (x-1)` are the backbone of **permission/flag fields** (a single integer column encoding many booleans), **bitset-based filters**, and compact data structures where memory and cache footprint dominate.
 
 > **Key Takeaway:** Internalize the trigger words. "Pair / sorted array" → two pointers. "Longest/shortest contiguous … window" → sliding window. "Minimum X such that …" with a monotonic check → binary search on the answer. "All combinations / valid configurations" → backtracking. "Pick the best at each step" → greedy (but verify it). Pattern recognition is what turns a 30-minute interview problem into a 5-minute one, and it is exactly how experienced engineers map a fuzzy product requirement onto a known algorithm.
 
@@ -427,7 +427,7 @@ print(radix_sort([170, 45, 75, 90, 802, 24, 2, 66]))
 # [2, 24, 45, 66, 75, 90, 170, 802]
 ```
 
-**How to read this output:** The numbers come out fully sorted even though each pass only looks at one digit. That only works because the per-digit counting sort is *stable* — after sorting on the ones digit, the tens-digit pass preserves the ones-digit order for ties, and so on. Break stability (e.g. iterate `arr` forward instead of `reversed`) and the result is silently wrong, which is exactly the kind of bug that passes small tests and corrupts a production sort of fixed-width keys like timestamps or zero-padded IDs.
+The numbers come out fully sorted even though each pass only looks at one digit. That only works because the per-digit counting sort is *stable* — after sorting on the ones digit, the tens-digit pass preserves the ones-digit order for ties, and so on. Break stability (e.g. iterate `arr` forward instead of `reversed`) and the result is silently wrong, which is exactly the kind of bug that passes small tests and corrupts a production sort of fixed-width keys like timestamps or zero-padded IDs.
 
 ### Stability in Sorting
 
@@ -534,7 +534,7 @@ print(quickselect(data, 8))  # 9  (largest)
 9
 ```
 
-**How to read this output:** Each call returns the element that *would* sit at index `k` if the array were sorted, without ever fully sorting it. The win is real when you need a percentile or median once: O(n) average versus O(n log n) for a full sort. The catch — and a good interview point — is the worst case: on adversarial input a fixed pivot degrades to O(n²), which is why the randomized pivot above (or the median-of-medians variant for a *guaranteed* O(n)) matters in any code path an attacker can feed.
+Each call returns the element that *would* sit at index `k` if the array were sorted, without ever fully sorting it. The win is real when you need a percentile or median once: O(n) average versus O(n log n) for a full sort. The catch — and a good interview point — is the worst case: on adversarial input a fixed pivot degrades to O(n²), which is why the randomized pivot above (or the median-of-medians variant for a *guaranteed* O(n)) matters in any code path an attacker can feed.
 
 ### Heap-Based Top-K
 
@@ -568,7 +568,7 @@ print(top_k_stream(stream, 3))         # [89, 78, 67]
 [89, 78, 67]
 ```
 
-**How to read this output:** All three approaches agree, but the streaming version is the one that scales: it never holds more than `k` elements in memory, so it works on an unbounded stream (top-100 trending products from a firehose of events, top-N slowest queries from a log tail). The trick is the **min**-heap for the **largest** k — the root is the weakest member of the current winners, so a new item only needs one O(log k) comparison to decide if it earns a spot. Reaching for a full sort here, or for `nlargest` over a materialized list, would force you to buffer the entire stream.
+All three approaches agree, but the streaming version is the one that scales: it never holds more than `k` elements in memory, so it works on an unbounded stream (top-100 trending products from a firehose of events, top-N slowest queries from a log tail). The trick is the **min**-heap for the **largest** k — the root is the weakest member of the current winners, so a new item only needs one O(log k) comparison to decide if it earns a spot. Reaching for a full sort here, or for `nlargest` over a materialized list, would force you to buffer the entire stream.
 
 > **Key Takeaway:** Match the tool to the need. One percentile/median from a list → quickselect (O(n)). Top-k from a large or streaming dataset → a size-k heap / `heapq.nlargest` (O(n log k), O(k) memory). Reserve a full sort for when you genuinely need *all* elements ordered — paying O(n log n) to read off one element or a handful is a common, avoidable inefficiency.
 
@@ -936,7 +936,7 @@ print(kmp_search(text, "ABABCABAB"))  # [10]
 print(kmp_search(text, "ABAB"))       # [0, 10, 15]
 ```
 
-**How to read this output:** The returned lists are the 0-based start indices of every match. The second search is the interesting one: `"ABAB"` matches at index 15, then *again* at... no — indices 0, 10, 15 are non-overlapping here, but note KMP deliberately resets `j = failure[j - 1]` after a hit rather than to 0, so it *can* report overlapping matches (searching `"AA"` in `"AAAA"` returns `[0, 1, 2]`). That single-pass, no-backtracking behavior is the whole point: KMP never re-examines a text character, giving the guaranteed O(n + m) that naive `text.find` in a loop cannot promise on adversarial inputs like `"AAAA...AAB"`.
+The returned lists are the 0-based start indices of every match. The second search is the interesting one: `"ABAB"` matches at index 15, then *again* at... no — indices 0, 10, 15 are non-overlapping here, but note KMP deliberately resets `j = failure[j - 1]` after a hit rather than to 0, so it *can* report overlapping matches (searching `"AA"` in `"AAAA"` returns `[0, 1, 2]`). That single-pass, no-backtracking behavior is the whole point: KMP never re-examines a text character, giving the guaranteed O(n + m) that naive `text.find` in a loop cannot promise on adversarial inputs like `"AAAA...AAB"`.
 
 ### Rabin-Karp
 
@@ -992,7 +992,7 @@ print(sample)   # e.g. [428193, 12, 750021] — different every run, each item e
 [428193, 12, 750021]
 ```
 
-**How to read this output:** You get a uniform random sample without ever knowing the stream length up front and without buffering it — exactly what you need for **log sampling** (keep 1% of requests for tracing), **A/B test bucketing**, and **telemetry** where storing every event is impossible. The non-obvious part for an interview: the `k/(i+1)` probability is precisely what keeps the distribution uniform as the stream grows; a fixed "keep with probability p" would over-represent early items.
+You get a uniform random sample without ever knowing the stream length up front and without buffering it — exactly what you need for **log sampling** (keep 1% of requests for tracing), **A/B test bucketing**, and **telemetry** where storing every event is impossible. The non-obvious part for an interview: the `k/(i+1)` probability is precisely what keeps the distribution uniform as the stream grows; a fixed "keep with probability p" would over-represent early items.
 
 ### Misra-Gries / Heavy Hitters
 
@@ -1045,5 +1045,7 @@ All of this analysis assumes a machine underneath that executes the code — and
 ---
 
 *Last reviewed: 2026-06-08*
+
+[← 1.1 Data Structures](data-structures.md)
 
 **Next:** [1.3 Operating Systems](operating-systems.md)

@@ -2,7 +2,7 @@
 
 # 1.6 Practical Implementation Interviews
 
-At around five years of experience, practice translating several concepts into one working component under time pressure. These exercises build on [problem-solving patterns](algorithmic-problem-solving-patterns.md). For the concurrent tasks, review [async programming](../02-python-deep-knowledge/async-programming.md) and [operating systems](operating-systems.md).
+**Optional interview track.** After building the [bookstore](../../start.md), practice translating several concepts into one working component under time pressure. These exercises build on [problem-solving patterns](algorithmic-problem-solving-patterns.md). For the concurrent tasks, review [async programming](../02-python-deep-knowledge/async-programming.md) and [operating systems](operating-systems.md).
 
 Try a 45-minute round. Spend five minutes agreeing on the API, error behavior and one invariant, 25 implementing the smallest complete version, ten testing it and five explaining the trade-offs. The difficulty ratings assume a single process. Use a fake clock, scripted fetcher or synchronization barrier wherever timing matters.
 
@@ -21,7 +21,6 @@ Try a 45-minute round. Spend five minutes agreeing on the API, error behavior an
 | Dependency execution engine | Medium–Hard | Validate the DAG before running work. Schedule a node only after every parent succeeds. Skip descendants of failures. | In a diamond graph, fail one branch. Its sibling completes and the join never starts. |
 | Streaming median calculator | Hard | Balance a lower max-heap and upper min-heap. Return the median after each insert in O(1) query time. | Insert 5, 1, 5, 9. Expect 5, 3, 5, 5. Explain how to avoid storing all values if approximation is allowed. |
 | Sliding-window statistics engine | Medium–Hard | For ordered events in (now − width, now], track mean and maximum using a FIFO, running sum and monotonic deque. | Expire the first of two identical maxima exactly at the boundary. The second remains. Advance through an idle gap. |
-| React virtualized data table | Medium–Hard | Render visible fixed-height rows plus overscan. Maintain full scroll height and use stable record IDs. | Scroll near the end of 100,000 rows, resize and filter to ten. Clamp the scroll position and check selection by ID. |
 
 ## Worked interview discussion
 
@@ -36,5 +35,7 @@ The map has expected constant-time lookup, while each heap push or pop costs O(l
 Run the demonstration in the table and add one failure test of your own. Explain which operation changes shared state, what bounds memory under sustained load and how a caller learns that work failed. For another round, combine the token bucket with the crawler and explain where a worker waits without holding the visited-set lock.
 
 *Last reviewed: 2026-12-17*
+
+[← 1.5 Algorithmic Problem-Solving Patterns](algorithmic-problem-solving-patterns.md)
 
 **Next:** [2.1 Language Internals](../02-python-deep-knowledge/language-internals.md)

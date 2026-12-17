@@ -28,4 +28,6 @@ Try comparing two near-zero residuals with only a relative tolerance. Then add a
 
 *Last reviewed: 2026-12-17*
 
+[← 12.2 Career Progression](../12-soft-skills-career/career-progression.md)
+
 **Next:** [13.2 Numerical Stability](numerical-stability.md)

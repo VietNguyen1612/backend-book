@@ -113,7 +113,7 @@ Sequential: 3.0s
 Threaded: 1.0s
 ```
 
-**How to read this output:** The sequential loop pays the 1-second sleep three times in a row (3.0s). The threaded version starts all three sleeps at once and they overlap, so the wall-clock time collapses to roughly the single longest sleep (1.0s). This works *despite* the GIL because `time.sleep` (like real socket/disk waits) releases the GIL while blocked — the interpreter is free to run another thread. This is exactly why threading still helps a Django view that makes several blocking HTTP or database calls: the requests wait in parallel. The `multiprocessing` block prints nothing, but it is the one place real CPU work runs on multiple cores at once, because each process has its own GIL.
+The sequential loop pays the 1-second sleep three times in a row (3.0s). The threaded version starts all three sleeps at once and they overlap, so the wall-clock time collapses to roughly the single longest sleep (1.0s). This works *despite* the GIL because `time.sleep` (like real socket/disk waits) releases the GIL while blocked — the interpreter is free to run another thread. This is exactly why threading still helps a Django view that makes several blocking HTTP or database calls: the requests wait in parallel. The `multiprocessing` block prints nothing, but it is the one place real CPU work runs on multiple cores at once, because each process has its own GIL.
 
 > **Common pitfall:** Reaching for `threading` to speed up CPU-bound Python (image resizing, parsing, math). The GIL serializes bytecode execution, so threaded CPU work runs no faster — and sometimes slower due to lock contention — than a single thread. Use `multiprocessing` or a native extension that releases the GIL.
 
@@ -155,7 +155,7 @@ Running this prints (the three fetches all start before any of them complete):
 All results: ['data from api/users', 'data from api/products', 'data from api/orders']
 ```
 
-**How to read this output:** All three "Starting" lines print first because `asyncio.gather` schedules every coroutine before the event loop blocks on any of them. The "Completed" lines then arrive in *delay order* (0.5s products, 0.8s orders, 1.0s users) — not submission order — proving the waits overlapped on a single thread. Yet `results` preserves submission order, because `gather` returns values positionally regardless of finish order. This single-threaded concurrency is what lets one FastAPI/ASGI worker juggle thousands of in-flight requests without the per-thread stack cost.
+All three "Starting" lines print first because `asyncio.gather` schedules every coroutine before the event loop blocks on any of them. The "Completed" lines then arrive in *delay order* (0.5s products, 0.8s orders, 1.0s users) — not submission order — proving the waits overlapped on a single thread. Yet `results` preserves submission order, because `gather` returns values positionally regardless of finish order. This single-threaded concurrency is what lets one FastAPI/ASGI worker juggle thousands of in-flight requests without the per-thread stack cost.
 
 ### Process States
 
@@ -252,7 +252,7 @@ $ ps -o pid,ppid,stat,comm
  4121  4120 Z    python3 <defunct>   <-- zombie: exited, awaiting reap
 ```
 
-**How to read this output:** The `Z` state and `<defunct>` label mark a process that has finished but whose exit status nobody has collected. It consumes a PID slot and nothing else. This becomes a production incident in **containers**, where your application is often PID 1. A normal init (systemd) reaps orphans automatically, but a bare app process running as PID 1 usually does **not** install a `SIGCHLD` handler — so re-parented orphans pile up as zombies, and worse, signals like `SIGTERM` may not be forwarded, breaking graceful shutdown. The fix is a minimal init shim: run `docker run --init` (which injects `tini`), add `tini` as the entrypoint, or use a proper init. This is exactly why Dockerfiles for apps that spawn subprocesses (a shell wrapper, a supervisor, Celery forking workers) need `--init` or `tini`.
+The `Z` state and `<defunct>` label mark a process that has finished but whose exit status nobody has collected. It consumes a PID slot and nothing else. This becomes a production incident in **containers**, where your application is often PID 1. A normal init (systemd) reaps orphans automatically, but a bare app process running as PID 1 usually does **not** install a `SIGCHLD` handler — so re-parented orphans pile up as zombies, and worse, signals like `SIGTERM` may not be forwarded, breaking graceful shutdown. The fix is a minimal init shim: run `docker run --init` (which injects `tini`), add `tini` as the entrypoint, or use a proper init. This is exactly why Dockerfiles for apps that spawn subprocesses (a shell wrapper, a supervisor, Celery forking workers) need `--init` or `tini`.
 
 > **Common pitfall:** Treating "PID 1 in a container" like any other process. PID 1 has special kernel semantics — it does not get default signal handlers, and it inherits all orphans. An app running as PID 1 without init responsibilities silently accumulates zombies and ignores `SIGTERM`, causing 10-second shutdowns (Docker then `SIGKILL`s it) and PID exhaustion in long-lived containers.
 
@@ -308,7 +308,7 @@ row-major (i, j):  0.62 s
 col-major (j, i):  3.10 s   (~5x slower — identical work, worse locality)
 ```
 
-**How to read this output:** Both loops do exactly N² increments, yet the column-major version is several times slower purely because it strides across memory and defeats the prefetcher — each inner step lands on a different cache line. (In a C/NumPy contiguous array the gap is even larger; pure-Python list-of-lists hides some of it behind interpreter overhead.) The lesson for backend work: iterate data in the order it is laid out (row-major for C/NumPy arrays, the index order for database scans), and prefer compact, contiguous structures for hot paths.
+Both loops do exactly N² increments, yet the column-major version is several times slower purely because it strides across memory and defeats the prefetcher — each inner step lands on a different cache line. (In a C/NumPy contiguous array the gap is even larger; pure-Python list-of-lists hides some of it behind interpreter overhead.) The lesson for backend work: iterate data in the order it is laid out (row-major for C/NumPy arrays, the index order for database scans), and prefer compact, contiguous structures for hot paths.
 
 ### False Sharing
 
@@ -492,7 +492,7 @@ If the log contains the word `error`, this prints something like (the offset and
 Found at offset 48213: b'Jun  4 09:12:01 host app[1234]: error: connection refused\n'
 ```
 
-**How to read this output:** `mm.find` scans the file's bytes as if they were one giant in-memory buffer, but the OS only faults in the 4KB pages it actually touches during the scan — so you can search a multi-gigabyte log without the RSS of your process ballooning to the file size. The returned offset is a byte position into the file, and `readline()` reads from there to the next newline. In production this is how tools grep huge files cheaply; the trade-off is that random access across a file larger than RAM still costs page faults (disk reads), so it shines for scanning, not for repeated random lookups.
+`mm.find` scans the file's bytes as if they were one giant in-memory buffer, but the OS only faults in the 4KB pages it actually touches during the scan — so you can search a multi-gigabyte log without the RSS of your process ballooning to the file size. The returned offset is a byte position into the file, and `readline()` reads from there to the next newline. In production this is how tools grep huge files cheaply; the trade-off is that random access across a file larger than RAM still costs page faults (disk reads), so it shines for scanning, not for repeated random lookups.
 
 > **Common pitfall:** Opening the file in text mode (`"r"`) instead of binary (`"r+b"`). `mmap` operates on bytes, so your search needles must be `bytes` literals (`b"error"`, not `"error"`) and the file must be opened in binary mode, or you will get a type error.
 
@@ -526,7 +526,7 @@ VmSize:    398220 kB
 VmRSS:     156432 kB
 ```
 
-**How to read this output:** `VmRSS` (~156 MB here) is the physical RAM actually resident — this is the number the OOM killer and your container's memory cgroup care about. `VmSize` (~398 MB) is the total virtual address space mapped, which is almost always larger than RSS because it counts shared libraries and lazily-allocated/`mmap`'d regions that aren't resident. `VmPeak` is the high-water mark of `VmSize`. In an interview the key point is: a high VSZ alone is not a leak — watch RSS climbing steadily over time, because that is what triggers OOM kills in a 512 MB container.
+`VmRSS` (~156 MB here) is the physical RAM actually resident — this is the number the OOM killer and your container's memory cgroup care about. `VmSize` (~398 MB) is the total virtual address space mapped, which is almost always larger than RSS because it counts shared libraries and lazily-allocated/`mmap`'d regions that aren't resident. `VmPeak` is the high-water mark of `VmSize`.
 
 > **Key Takeaway:** Memory management is where many production performance issues live. Understanding virtual memory, the TLB, stack vs heap, and Python's GC helps you diagnose memory leaks, reduce GC pauses, and configure memory limits. Use `tracemalloc` in Python to profile memory allocations, and always set memory limits on containers to prevent OOM cascades.
 
@@ -559,7 +559,7 @@ print(counter)                # expected 400000 — but often less
 312847
 ```
 
-**How to read this output:** Four threads each adding 100,000 *should* yield 400,000, but the result is lower and varies run-to-run because increments interleave and overwrite each other. (In CPython the GIL makes a *single* bytecode atomic, but `+=` compiles to several bytecodes, so the race survives even under the GIL — a common misconception in interviews.) The region of code that must not run concurrently — here, the read-modify-write — is the **critical section**, and it must be protected by a lock.
+Four threads each adding 100,000 *should* yield 400,000, but the result is lower and varies run-to-run because increments interleave and overwrite each other. (In CPython the GIL makes a *single* bytecode atomic, but `+=` compiles to several bytecodes, so the race survives even under the GIL — a common misconception in interviews.) The region of code that must not run concurrently — here, the read-modify-write — is the **critical section**, and it must be protected by a lock.
 
 ### Mutex, Semaphore, Condition Variable
 
@@ -848,7 +848,7 @@ $ ls /proc/$(pidof nginx)/fd | wc -l
 312
 ```
 
-**How to read this output:** The soft limit (1024) is the per-process ceiling on open file descriptors, and every socket, pipe, and open file counts against it. A busy server with 312 descriptors is fine, but a connection leak — sockets never closed — marches that count toward 1024, at which point `accept()`/`open()` start failing with `EMFILE: Too many open files` and the service stops accepting connections while still appearing "up." This is why production deployments raise `LimitNOFILE` (see the systemd unit below) and why "Too many open files" is a classic incident signature pointing at a descriptor leak, not a memory problem.
+The soft limit (1024) is the per-process ceiling on open file descriptors, and every socket, pipe, and open file counts against it. A busy server with 312 descriptors is fine, but a connection leak — sockets never closed — marches that count toward 1024, at which point `accept()`/`open()` start failing with `EMFILE: Too many open files` and the service stops accepting connections while still appearing "up." This is why production deployments raise `LimitNOFILE` (see the systemd unit below) and why "Too many open files" is a classic incident signature pointing at a descriptor leak, not a memory problem.
 
 ### Page Cache
 
@@ -1068,5 +1068,7 @@ We started with processes, threads, and coroutines, and the decision rule that f
 Everything here concerned a single machine; the moment a request leaves it, a different set of rules takes over, and that is the subject of 1.4 Networking.
 
 *Last reviewed: 2026-06-08*
+
+[← 1.2 Algorithms & Complexity](algorithms-and-complexity.md)
 
 **Next:** [1.4 Networking](networking.md)

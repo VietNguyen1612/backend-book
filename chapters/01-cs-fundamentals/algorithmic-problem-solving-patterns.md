@@ -633,4 +633,6 @@ assert sample_one(iter(["only"]), Random(7)) == "only"
 
 *Last reviewed: 2026-12-17*
 
+[← 1.4 Networking](networking.md)
+
 **Next:** [1.6 Practical Implementation Interviews](practical-implementation-interviews.md)

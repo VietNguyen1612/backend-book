@@ -74,33 +74,33 @@ def get_user(request):
 **VULNERABLE code -- NoSQL Injection (MongoDB):**
 
 ```python
-# DANGEROUS: Passing unsanitized input directly to a MongoDB query
-from pymongo import MongoClient
-
-def login(request):
-    username = request.POST.get("username")
-    password = request.POST.get("password")
-    user = db.users.find_one({"username": username, "password": password})
-    # An attacker can send JSON: {"username": {"$ne": ""}, "password": {"$ne": ""}}
-    # This matches any document where username and password are not empty -- i.e., everyone.
+# Unsafe excerpt. A JSON parser can return objects where strings are expected.
+def find_user(db, payload):
+    return db.users.find_one({"username": payload["username"]})
 ```
 
-**SECURE code -- NoSQL with type checking:**
+A nested JSON object can become a database operator. Django's form-based `request.POST` normally gives strings. This example assumes a parsed JSON body, such as DRF's `request.data`.
+
+**Validate the shape before querying.** This helper checks credentials only. Use the framework authentication flow for session rotation, CSRF and throttling.
 
 ```python
-# SAFE: Validate types before querying
-def login(request):
-    username = request.POST.get("username")
-    password = request.POST.get("password")
+from django.contrib.auth.hashers import check_password, make_password
 
-    # Ensure inputs are strings, not dicts/operators
-    if not isinstance(username, str) or not isinstance(password, str):
-        return HttpResponseBadRequest("Invalid input")
+DUMMY_HASH = make_password("unused-placeholder")
 
+def verify_credentials(db, payload):
+    if not isinstance(payload, dict):
+        return None
+    username = payload.get("username")
+    password = payload.get("password")
+    if not isinstance(username, str) or not 1 <= len(username) <= 150:
+        return None
+    if not isinstance(password, str) or not 1 <= len(password) <= 1024:
+        return None
     user = db.users.find_one({"username": username})
-    if user and check_password(password, user["password_hash"]):
-        # Authenticate
-        ...
+    encoded = user["password_hash"] if user else DUMMY_HASH
+    valid = check_password(password, encoded)
+    return user["_id"] if user and valid else None
 ```
 
 **VULNERABLE code -- Command Injection:**
@@ -224,7 +224,7 @@ b'$2b$12$Nf3qOe0u4Yk1bQ5h2wJ8r.eA7sKpZ9XvLmTcDwG6yH0iN4kQ2pSe'
 '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$RdescudvJCsgt3ub+b+dWRWJTmaQR8FW5g'
 ```
 
-**How to read this output:** the hash string is self-describing. For bcrypt, `$2b$` is the algorithm version, `12` is the cost factor (2^12 = 4096 key-expansion rounds), and the next 22 characters are the base64-encoded salt — all stored inline, which is why you never need a separate salt column. Argon2 similarly encodes `m=65536,t=3,p=4` (memory, iterations, parallelism) plus the salt. Because the cost parameters travel with the hash, `verify()` reads them back automatically, and you can raise the cost factor for new users without breaking existing logins. In an interview, the key point is: a fast hash like MD5 produces a fixed 32-hex-char digest with no salt and no tunable cost, so attackers crack billions per second — bcrypt/Argon2 deliberately make each guess expensive.
+**How to read this output:** the hash string is self-describing. For bcrypt, `$2b$` is the algorithm version, `12` is the cost factor (2^12 = 4096 key-expansion rounds), and the next 22 characters are the base64-encoded salt — all stored inline, which is why you never need a separate salt column. Argon2 similarly encodes `m=65536,t=3,p=4` (memory, iterations, parallelism) plus the salt. Because the cost parameters travel with the hash, `verify()` reads them back automatically, and you can raise the cost factor for new users without breaking existing logins.
 
 > **Common pitfall:** because the salt is random, the same password hashes to a different string every time, so you must verify with `checkpw`/`verify` (constant-time comparison) — never compare hash strings with `==`, and never try to "look up" a user by their password hash.
 
@@ -776,52 +776,25 @@ def fetch_avatar(request):
 # or ?url=http://admin.internal/delete-all to reach an internal-only service.
 ```
 
-**SECURE code -- allow-list the host and block internal ranges:**
+### Remove the destination from user input
+
+For an avatar, accept an asset ID and look up a previously validated image in controlled storage. Here the model stores only re-encoded PNG files. Enforce byte and pixel limits during upload and discard metadata.
 
 ```python
-# SAFE: validate the URL, resolve DNS, and reject private/link-local IPs
-import ipaddress
-import socket
-from urllib.parse import urlparse
-import requests
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
+from django.contrib.auth.decorators import login_required
+from .models import Avatar
 
-ALLOWED_SCHEMES = {"https"}
-ALLOWED_HOSTS = {"cdn.example.com", "images.partner.com"}  # explicit allow-list
-
-def is_safe_url(url: str) -> bool:
-    parsed = urlparse(url)
-    if parsed.scheme not in ALLOWED_SCHEMES:
-        return False
-    if parsed.hostname not in ALLOWED_HOSTS:
-        return False
-    # Resolve DNS and ensure every resolved address is a public IP.
-    # This defeats DNS rebinding and hostnames that point at 169.254.x.x.
-    for family, _, _, _, sockaddr in socket.getaddrinfo(parsed.hostname, None):
-        ip = ipaddress.ip_address(sockaddr[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-            return False
-    return True
-
-def fetch_avatar(request):
-    image_url = request.GET.get("url", "")
-    if not is_safe_url(image_url):
-        return HttpResponseBadRequest("URL not allowed")
-    resp = requests.get(image_url, timeout=5, allow_redirects=False)  # block redirect-based bypass
-    return HttpResponse(resp.content, content_type=resp.headers.get("Content-Type", "application/octet-stream"))
+@login_required
+def fetch_avatar(request, asset_id):
+    avatar = get_object_or_404(Avatar, pk=asset_id, owner=request.user)
+    return FileResponse(avatar.png.open("rb"), content_type="image/png")
 ```
 
-Running the check against a metadata-endpoint payload shows why DNS resolution -- not just string matching -- is the load-bearing step:
+Use a UUID route converter. The browser cannot choose a destination host, port or path. A request for another account's image should return 404 without an outbound HTTP call.
 
-```text
->>> is_safe_url("http://169.254.169.254/latest/meta-data/")
-False
->>> is_safe_url("https://attacker-controlled.com/")   # resolves to a public IP but not allow-listed
-False
->>> is_safe_url("https://cdn.example.com/avatar.png")
-True
-```
-
-**How to read this output:** the first call is rejected on scheme/host before DNS even runs, but the real defense is the loop over `getaddrinfo` -- an attacker can register `evil.com` and point its DNS A record at `169.254.169.254`, so a naive `if "169.254" in url` check would pass while the actual connection still hits the metadata service. Resolving the hostname and rejecting any private, loopback, link-local, or reserved address closes that hole. The `allow_redirects=False` matters because an allow-listed host can return a 302 to an internal URL, smuggling the request past your host check.
+If remote fetching is essential, validate the **connected destination** through an egress proxy that enforces the allowed HTTPS hosts, port 443 and public addresses. Checking DNS and then asking a client to resolve the hostname again leaves a rebinding window. Disable redirects, constrain connection and total time, stream with a hard byte limit and decode and re-encode images in a resource-limited worker. See [OWASP SSRF prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
 
 Additional SSRF defenses:
 
@@ -1369,7 +1342,7 @@ True
 False
 ```
 
-**How to read this output:** `compare_digest` returns the same boolean a naive `==` would -- the difference is invisible in the output but decisive in security. A normal `==` short-circuits at the first differing byte, so an attacker who can time your responses can recover the correct signature one byte at a time. `compare_digest` always examines the full length in constant time, closing that side channel. In an interview, "I verify the HMAC with `hmac.compare_digest`" signals you understand timing attacks; "I check `sig == expected`" is the wrong answer even though it's functionally correct.
+`compare_digest` returns the same boolean a naive `==` would -- the difference is invisible in the output but decisive in security. A normal `==` short-circuits at the first differing byte, so an attacker who can time your responses can recover the correct signature one byte at a time. `compare_digest` always examines the full length in constant time, closing that side channel.
 
 ### Digital Signatures
 
@@ -1421,5 +1394,7 @@ Finally, cryptography is a matter of choosing the right primitive, not implement
 All of this assumes the platform underneath the application is itself sound -- TLS termination, network boundaries, secrets storage, and hardened hosts -- which is the subject of 8.2 Infrastructure Security.
 
 *Last reviewed: 2026-06-08*
+
+[← 7.3 Observability](../07-infrastructure-devops/observability.md)
 
 **Next:** [8.2 Infrastructure Security](infrastructure-security.md)

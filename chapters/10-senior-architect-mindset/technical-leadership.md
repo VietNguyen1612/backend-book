@@ -371,4 +371,6 @@ These practices govern how decisions are made and enforced; the next section, 10
 
 *Last reviewed: 2026-06-08*
 
+[← 9.2 Testing Practices](../09-testing-strategy/testing-practices.md)
+
 **Next:** [10.2 System Thinking](system-thinking.md)

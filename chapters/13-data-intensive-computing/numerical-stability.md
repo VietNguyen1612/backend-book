@@ -28,4 +28,6 @@ Test the result against a small exact reference using integer ticks or fractions
 
 *Last reviewed: 2026-12-17*
 
+[← 13.1 Floating-Point Arithmetic](floating-point-arithmetic.md)
+
 **Next:** [13.3 NumPy Memory Layout](numpy-memory-layout.md)

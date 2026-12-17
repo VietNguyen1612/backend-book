@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: bookstore
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "bookstore"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - catalog:/var/lib/postgresql/data
+      - ./init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+  web:
+    build: .
+    environment:
+      PGHOST: db
+      PGDATABASE: bookstore
+      PGUSER: catalog_app
+      PGPASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+  redis:
+    image: redis:7
+    profiles: [test]
+  tests:
+    profiles: [test]
+    build:
+      context: .
+      target: tests
+    environment:
+      PGHOST: db
+      PGDATABASE: bookstore
+      PGUSER: postgres
+      PGPASSWORD: ${PGPASSWORD:?Set PGPASSWORD}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - ../chapters:/lab/chapters:ro
+      - ../start.md:/lab/start.md:ro
+volumes:
+  catalog:

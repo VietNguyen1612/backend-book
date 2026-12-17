@@ -583,4 +583,6 @@ Finally, we widened the lens to the team: raising the bus factor by sharing cont
 
 *Last reviewed: 2026-06-08*
 
+[← 11.2 Web Framework-Agnostic Patterns](../11-django-web-frameworks/framework-agnostic-patterns.md)
+
 **Next:** [12.2 Career Progression](career-progression.md)

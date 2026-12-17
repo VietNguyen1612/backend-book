@@ -1,14 +1,12 @@
 # Backend Developer Knowledge Base
 
-**Mid → Senior → Architect Level · Python/Django Flavored · Framework-Agnostic Principles**
+**[Start here · Build a bookstore API](start.md)** · [Search the book](search.md)
 
-**[🔎 Search this book](search.md)**
+## Choose your path
 
----
+**New to backend development?** Start with [Chapter 0](start.md). Write your first HTTP endpoint, connect PostgreSQL and follow a purchase through login, a retry and a stock update. The guided labs include automated checks and a local deployment.
 
-## How This Book Is Organized
-
-The twelve core chapters are grouped into five parts, ordered so that each part stands on the ones before it. An optional thirteenth chapter applies these ideas to numerical computing and financial data. Read front to back if you can -- every section ends with a **Next** link that follows this order, and each opens with a summary of what it assumes. Or jump in anywhere: the part introductions below tell you where you are landing.
+**Already building services?** Use the five parts below as a reference. Each section links to the next topic. Python internals, architecture, distributed systems and leadership are deeper reading. The [implementation interviews](chapters/01-cs-fundamentals/practical-implementation-interviews.md) and [financial computing track](chapters/13-data-intensive-computing/README.md) are optional.
 
 ---
 

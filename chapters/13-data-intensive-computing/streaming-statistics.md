@@ -32,4 +32,6 @@ Compare trades of one unit at 100 and nine units at 110. The trade mean is 105, 
 
 *Last reviewed: 2026-12-17*
 
+[← 13.7 Time-Series Processing](time-series-processing.md)
+
 **Next:** [13.9 Parallel Data Processing](parallel-data-processing.md)

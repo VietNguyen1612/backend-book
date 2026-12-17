@@ -35,4 +35,6 @@ Partitioning by symbol keeps each time series together but can overload a worker
 
 *Last reviewed: 2026-12-17*
 
+[← 13.8 Streaming Statistics](streaming-statistics.md)
+
 **Next:** [13.10 Data Reproducibility](data-reproducibility.md)

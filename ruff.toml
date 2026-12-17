@@ -1,7 +1,7 @@
 # Ruff configuration.
 #
-# The only Python files in this repository are teaching *skeletons* under
-# chapters/**/homework/. They intentionally contain unused imports (hints for
+# The teaching skeletons under
+# chapters/**/homework/ intentionally contain unused imports (hints for
 # which stdlib modules the reader will need) and placeholder variables that the
 # reader is asked to use when implementing the TODOs. Flagging those as errors
 # would punish the intended scaffolding, so we relax exactly those rules for

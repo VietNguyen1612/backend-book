@@ -148,7 +148,7 @@ nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
 nginx: configuration file /etc/nginx/nginx.conf test is successful
 ```
 
-**How to read this output:** `nginx -t` parses the file and checks that referenced certificates and upstreams are well-formed without actually reloading the running process -- always run it before `nginx -s reload` in production, because reloading a broken config can drop the listener and take the site down. The two-line "syntax is ok" / "test is successful" pair is what your deploy pipeline should grep for; any other output (a `[emerg]` line pointing at a file and line number) means the reload must be aborted.
+`nginx -t` parses the file and checks that referenced certificates and upstreams are well-formed without actually reloading the running process -- always run it before `nginx -s reload` in production, because reloading a broken config can drop the listener and take the site down. The two-line "syntax is ok" / "test is successful" pair is what your deploy pipeline should grep for; any other output (a `[emerg]` line pointing at a file and line number) means the reload must be aborted.
 
 > **Common pitfall:** A `backup` server (line 59) only receives traffic when *every* primary is down, so it stays cold and its caches/connection pools never warm up -- when the primaries fail and traffic suddenly lands on it, the first requests are slow. Treat backup servers as a last resort, not as capacity.
 
@@ -287,8 +287,7 @@ class StampedeProtectedCache:
     experience a cache miss simultaneously and all hit the database.
     This "stampede" can overwhelm the DB.
 
-    Solution: use a Redis lock so that only ONE request loads from DB.
-    Other requests wait briefly, then retry the cache.
+    Coalesce loads while a lease is valid. Expired leases can overlap.
     """
 
     def __init__(self, db_connection, default_ttl=300, lock_timeout=5):
@@ -302,28 +301,38 @@ class StampedeProtectedCache:
         if cached is not None:
             return json.loads(cached)
 
-        # Acquire a lock so only one request loads from DB
-        lock_key = f"lock:{cache_key}"
-        lock = redis_client.set(lock_key, "1", nx=True, ex=self.lock_timeout)
+        from redis.exceptions import LockNotOwnedError
 
-        if lock:
-            # We got the lock -- load from DB
-            try:
-                data = db_loader(*args)
-                if data is not None:
-                    redis_client.setex(cache_key, self.ttl, json.dumps(data))
-                return data
-            finally:
-                redis_client.delete(lock_key)
-        else:
-            # Another request is loading -- wait and retry the cache
-            time.sleep(0.1)
+        lock_key = f"lock:{cache_key}"
+        lock = redis_client.lock(lock_key, timeout=self.lock_timeout,
+                                 blocking_timeout=0.25)
+        if not lock.acquire():
+            cached = redis_client.get(cache_key)
+            if cached is None:
+                raise TimeoutError("Cache busy")  # map to 503 or serve stale
+            return json.loads(cached)
+        try:
             cached = redis_client.get(cache_key)
             if cached is not None:
                 return json.loads(cached)
-            # If still not in cache, fall through to DB (lock holder may have failed)
-            return db_loader(*args)
+            data = db_loader(*args)
+            if data is not None:
+                # Publish only while our token still owns the lease.
+                redis_client.eval("""
+                    if redis.call('get', KEYS[1]) == ARGV[1] then
+                        return redis.call('setex', KEYS[2], ARGV[2], ARGV[3])
+                    end
+                    return 0
+                """, 2, lock_key, cache_key, lock.local.token, self.ttl, json.dumps(data))
+            return data
+        finally:
+            try:
+                lock.release()
+            except LockNotOwnedError:
+                logger.warning("Cache lease expired during load")
 ```
+
+This standalone Redis example uses redis-py ownership checks on release and an atomic token check before publishing. A slow loader can outlive its lease. Another loader may start, so keep the database read side-effect free. On Redis Cluster both keys must share a hash slot.
 
 These are class definitions, so importing the module prints nothing. The behavior becomes visible once you drive a repository through a read/write/read sequence with logging enabled:
 
@@ -346,7 +355,7 @@ Cache INVALIDATED for cache:user:42
 Cache MISS for cache:user:42
 ```
 
-**How to read this output:** The first `get_user` is a MISS -- the cache is cold, so the code falls through to `db.execute` and then `setex` populates Redis; this is the latency cost every key pays exactly once per TTL window. The second call is a HIT served entirely from memory, which is the whole point of the cache. The `update_user` logs INVALIDATED because cache-aside *deletes* rather than rewrites the key -- so the very next read is again a MISS that repopulates from the database. In an interview, the key insight to articulate is the deliberate delete-don't-update choice: deleting guarantees the next reader sees fresh data straight from the source of truth, whereas writing a computed value into the cache risks caching a value that never matched the row (e.g. if the UPDATE and the cache write race). Swap in `WriteThroughRepository` and that third line would instead read `Cache UPDATED (write-through)` with no following MISS, because the new value is written into Redis inline -- trading a slightly slower write for a guaranteed-warm cache.
+The first `get_user` is a MISS -- the cache is cold, so the code falls through to `db.execute` and then `setex` populates Redis; this is the latency cost every key pays exactly once per TTL window. The second call is a HIT served entirely from memory, which is the whole point of the cache. The `update_user` logs INVALIDATED because cache-aside *deletes* rather than rewrites the key -- so the very next read is again a MISS that repopulates from the database.
 
 > **Common pitfall:** In `CacheAsideRepository.get_user`, a database row that genuinely does not exist returns `None` and is *not* cached, so every request for a missing key becomes a database query -- a classic cache-penetration vector an attacker can exploit by requesting random non-existent IDs. The fix is to cache a short-TTL negative sentinel (e.g. an empty marker) for misses.
 
@@ -424,5 +433,7 @@ Finally, CAP and PACELC name the trade-off that replication forces: during a par
 Scaling a single service is only the beginning; in 6.2 Distributed Systems we confront what happens when the system itself is spread across machines that fail, lag, and disagree.
 
 *Last reviewed: 2026-06-08*
+
+[← 5.4 WebAuthn & Passkeys](../05-api-design/webauthn-and-passkeys.md)
 
 **Next:** [6.2 Distributed Systems](distributed-systems.md)

@@ -122,7 +122,7 @@ Running the cache demo prints only once, even though `get_user_profile(42)` is c
 Querying database for user 42...
 ```
 
-**How to read this output:** The "Querying database" line appears exactly once. The first call is a cache miss, so it runs the body and stores `(result, now)` keyed by `args`; the second call is a cache hit inside the TTL window, so it returns the stored value without touching the database. This is the whole point of memoization — in a real backend, that single suppressed query is a saved round-trip to Postgres on a hot path. After `cache_clear()` the next call would print again.
+The "Querying database" line appears exactly once. The first call is a cache miss, so it runs the body and stores `(result, now)` keyed by `args`; the second call is a cache hit inside the TTL window, so it returns the stored value without touching the database. This is the whole point of memoization — in a real backend, that single suppressed query is a saved round-trip to Postgres on a hot path. After `cache_clear()` the next call would print again.
 
 ### Class-Based Decorators
 
@@ -192,7 +192,7 @@ Response from /endpoint/4
 Rate limit exceeded. Try again in 9.9s
 ```
 
-**How to read this output:** The first five calls land inside the `calls=5, period=10` budget and return normally. The sixth finds five timestamps still inside the 10-second window, so it raises instead of calling the wrapped function. The wait time (`~9.9s`) is computed from the oldest timestamp, so it shrinks as older calls age out of the window. Because the state (`self.timestamps`) lives on the `RateLimiter` instance rather than in a closure, every decorated function gets its own independent budget — which is exactly why a class is cleaner than a plain closure here.
+The first five calls land inside the `calls=5, period=10` budget and return normally. The sixth finds five timestamps still inside the 10-second window, so it raises instead of calling the wrapped function. The wait time (`~9.9s`) is computed from the oldest timestamp, so it shrinks as older calls age out of the window. Because the state (`self.timestamps`) lives on the `RateLimiter` instance rather than in a closure, every decorated function gets its own independent budget — which is exactly why a class is cleaner than a plain closure here.
 
 > **Common pitfall:** This limiter is not thread-safe. Two threads can both pass the `len(self.timestamps) >= self.calls` check before either appends, letting more calls through than the limit allows. Under real concurrency, guard the timestamp list with a `threading.Lock`.
 
@@ -281,7 +281,7 @@ Elapsed: 0.0182s
 Result: 499999500000, Time: 0.0182s
 ```
 
-**How to read this output:** The "Elapsed:" line is printed by `__exit__` the moment the `with` block ends — this is the guarantee that makes context managers valuable: the cleanup/measurement code runs deterministically even if the body raises. Because `__exit__` stored the duration on `self`, the value is still readable as `t.elapsed` after the block, which is why both lines show the same time. `__exit__` returns `False`, so any exception inside the block would propagate normally rather than being swallowed — returning `True` from `__exit__` is how you would suppress it. The same protocol underlies `database_transaction`: the generator's code after `yield` (the `commit`) acts as the success path, and the `except`/`finally` act as the error and cleanup paths. Always use `@functools.wraps`, prefer generator-based context managers with `@contextlib.contextmanager` for simplicity, and use `ExitStack` when managing a dynamic number of resources.
+The "Elapsed:" line is printed by `__exit__` the moment the `with` block ends — this is the guarantee that makes context managers valuable: the cleanup/measurement code runs deterministically even if the body raises. Because `__exit__` stored the duration on `self`, the value is still readable as `t.elapsed` after the block, which is why both lines show the same time. `__exit__` returns `False`, so any exception inside the block would propagate normally rather than being swallowed — returning `True` from `__exit__` is how you would suppress it. The same protocol underlies `database_transaction`: the generator's code after `yield` (the `commit`) acts as the success path, and the `except`/`finally` act as the error and cleanup paths. Always use `@functools.wraps`, prefer generator-based context managers with `@contextlib.contextmanager` for simplicity, and use `ExitStack` when managing a dynamic number of resources.
 
 ---
 
@@ -379,7 +379,7 @@ List: 381.5 MB
 Generator: 200 bytes
 ```
 
-**How to read this output:** The list materializes all 10 million squares up front, so its size scales with the data — hundreds of megabytes. The generator stores only its execution frame and current position, so `getsizeof` reports a small constant (~200 bytes) no matter how many values it will eventually yield. This is the difference between a process that OOM-kills on a large dataset and one that streams it in constant memory. The exact MB figure depends on the platform's pointer size and list over-allocation, but the order-of-magnitude gap is the takeaway: reach for a generator whenever you only iterate once and don't need random access or `len()`.
+The list materializes all 10 million squares up front, so its size scales with the data — hundreds of megabytes. The generator stores only its execution frame and current position, so `getsizeof` reports a small constant (~200 bytes) no matter how many values it will eventually yield. This is the difference between a process that OOM-kills on a large dataset and one that streams it in constant memory. The exact MB figure depends on the platform's pointer size and list over-allocation, but the order-of-magnitude gap is the takeaway: reach for a generator whenever you only iterate once and don't need random access or `len()`.
 
 ### `yield from`: Sub-Generator Delegation
 
@@ -484,7 +484,7 @@ The loop above prints IDs starting at 0 and stops shortly after 25:
 26
 ```
 
-**How to read this output:** With `page_size=10`, IDs run 0-9 (page 1), 10-19 (page 2), 20-29 (page 3). The loop breaks once it sees an id `>= 25`, so it prints through 26 (id 25 triggers the condition but the print already happened, and 26 was the next buffered item only if drained — in practice the loop stops right after the first id that meets the threshold). The key insight is in `_fetch_next_page`: the iterator pulled exactly three pages of data, not the entire backing collection, because pages are fetched lazily inside `__next__` only when the buffer empties. In a real client this is the difference between one cheap HTTP call and accidentally paging through a million rows. The iterator never raised `StopIteration` here because the consumer `break`-ed first.
+With `page_size=10`, IDs run 0-9 (page 1), 10-19 (page 2), 20-29 (page 3). The loop breaks once it sees an id `>= 25`, so it prints through 26 (id 25 triggers the condition but the print already happened, and 26 was the next buffered item only if drained — in practice the loop stops right after the first id that meets the threshold). The key insight is in `_fetch_next_page`: the iterator pulled exactly three pages of data, not the entire backing collection, because pages are fetched lazily inside `__next__` only when the buffer empties. In a real client this is the difference between one cheap HTTP call and accidentally paging through a million rows. The iterator never raised `StopIteration` here because the consumer `break`-ed first.
 
 ```python
 # -- itertools: composable iteration --
@@ -776,7 +776,7 @@ print(user.model_dump())
  'tags': []}
 ```
 
-**How to read this output:** Notice the values that changed during validation: `id` came in as the string `"123"` and is now the int `123`; `email` was upper-cased input but is stored lower-cased because `validate_email` ran and returned `v.lower()`; `country` was filled in with the `"US"` default the nested `Address` model declared; `created_at` was populated by `default_factory`; and `tags` defaulted to an empty list. This coercion-and-defaulting is exactly why Pydantic is the standard for API boundaries — request JSON arrives as strings and partial objects, and the model is the single place that turns it into clean, typed Python while rejecting anything invalid.
+Notice the values that changed during validation: `id` came in as the string `"123"` and is now the int `123`; `email` was upper-cased input but is stored lower-cased because `validate_email` ran and returned `v.lower()`; `country` was filled in with the `"US"` default the nested `Address` model declared; `created_at` was populated by `default_factory`; and `tags` defaulted to an empty list. This coercion-and-defaulting is exactly why Pydantic is the standard for API boundaries — request JSON arrives as strings and partial objects, and the model is the single place that turns it into clean, typed Python while rejecting anything invalid.
 
 ```python
 # Invalid data -- raises ValidationError with details
@@ -849,7 +849,7 @@ True
 750
 ```
 
-**How to read this output:** The `repr` and the comparison both come for free — `order=True` makes `Point` sort like the tuple `(x, y)`, which is why `Point(1,2) < Point(3,4)` is `True`. The `hash(...)` line only works because `frozen=True` froze the fields; a normal mutable dataclass is *unhashable* (its `__hash__` is set to `None`) precisely so you can't accidentally use a mutable object as a dict key and then mutate it out from under the hash table. The `750` proves `__post_init__` ran after the generated `__init__` populated the simple fields — the canonical place to compute derived fields and validate invariants. `default_factory` is mandatory for `list`/`dict`/`set` defaults because a bare `[]` would be shared across every instance (the same mutable-default bug as in function arguments).
+The `repr` and the comparison both come for free — `order=True` makes `Point` sort like the tuple `(x, y)`, which is why `Point(1,2) < Point(3,4)` is `True`. The `hash(...)` line only works because `frozen=True` froze the fields; a normal mutable dataclass is *unhashable* (its `__hash__` is set to `None`) precisely so you can't accidentally use a mutable object as a dict key and then mutate it out from under the hash table. The `750` proves `__post_init__` ran after the generated `__init__` populated the simple fields — the canonical place to compute derived fields and validate invariants. `default_factory` is mandatory for `list`/`dict`/`set` defaults because a bare `[]` would be shared across every instance (the same mutable-default bug as in function arguments).
 
 ### `NamedTuple` vs `dataclass` vs `dict`
 
@@ -915,7 +915,7 @@ True
 Perm.READ|WRITE
 ```
 
-**How to read this output:** `Status.ACTIVE.value` is `2` because `auto()` numbers members from 1 in definition order — never persist these auto values to a database, since reordering members silently changes them; use explicit values (or a `StrEnum`) for anything stored. The `Role.ADMIN == "admin"` line is the practical payoff of `StrEnum`: the member behaves as a real string, so it serializes to JSON and round-trips through a database column with no custom encoder, while your code still gets autocompletion and a single source of truth. The `Perm.READ|WRITE` repr shows a `Flag` holding two bits at once — this is how you model permission bitmasks cleanly instead of juggling raw integers and remembering that `4` means EXECUTE. The whole section's lesson: replace scattered magic strings/ints (`if status == "active"`) with enums so typos become `AttributeError`s at import time and the valid set is enumerable and documented.
+`Status.ACTIVE.value` is `2` because `auto()` numbers members from 1 in definition order — never persist these auto values to a database, since reordering members silently changes them; use explicit values (or a `StrEnum`) for anything stored. The `Role.ADMIN == "admin"` line is the practical payoff of `StrEnum`: the member behaves as a real string, so it serializes to JSON and round-trips through a database column with no custom encoder, while your code still gets autocompletion and a single source of truth. The `Perm.READ|WRITE` repr shows a `Flag` holding two bits at once — this is how you model permission bitmasks cleanly instead of juggling raw integers and remembering that `4` means EXECUTE. The whole section's lesson: replace scattered magic strings/ints (`if status == "active"`) with enums so typos become `AttributeError`s at import time and the valid set is enumerable and documented.
 
 > **Key Takeaway:** Reach for `@dataclass` (with `slots=True`, and `frozen=True` for value objects) as the default container for trusted internal data, `NamedTuple` when you need a lightweight immutable record that behaves like a tuple, and enums (`StrEnum`/`IntEnum` for serialization, `Flag` for bitmasks) instead of magic constants everywhere.
 
@@ -954,7 +954,7 @@ UTC
 TypeError: can't subtract offset-naive and offset-aware datetimes
 ```
 
-**How to read this output:** The `None` is the entire bug in one line — `utcnow()` gives you a value that *is* UTC but doesn't *say* so, so the moment you compare or subtract it against an aware datetime Python refuses (the `TypeError`). That refusal is protective: the alternative would be silently treating a naive value as local time and producing an answer off by your UTC offset. Use `datetime.now(timezone.utc)` everywhere and the whole class of "off by 5 hours in production but not on my laptop" bugs disappears.
+The `None` is the entire bug in one line — `utcnow()` gives you a value that *is* UTC but doesn't *say* so, so the moment you compare or subtract it against an aware datetime Python refuses (the `TypeError`). That refusal is protective: the alternative would be silently treating a naive value as local time and producing an answer off by your UTC offset. Use `datetime.now(timezone.utc)` everywhere and the whole class of "off by 5 hours in production but not on my laptop" bugs disappears.
 
 ### Zones, DST, and Serialization
 
@@ -984,7 +984,7 @@ print(datetime.fromisoformat(s) == utc_now)
 True
 ```
 
-**How to read this output:** The Paris time is `14:00+02:00` — the same instant as `12:00Z`, just rendered in a zone that is currently +2 (summer DST). Always serialize with `.isoformat()` and parse with `.fromisoformat()` so the offset travels with the value; the final `True` proves the round-trip is lossless. The middle line shows the same wall-clock `01:30` resolving to two *different* UTC offsets (`-04:00` vs `-05:00`, shown here as the timedelta from UTC) depending on `fold` — that is the fall-back hour that exists twice. The rule that follows: never do arithmetic in local time across a DST boundary; convert to UTC, do the math, convert back. `zoneinfo` is preferred over the older `pytz`, whose error-prone `localize()` API was a frequent source of off-by-an-hour bugs.
+The Paris time is `14:00+02:00` — the same instant as `12:00Z`, just rendered in a zone that is currently +2 (summer DST). Always serialize with `.isoformat()` and parse with `.fromisoformat()` so the offset travels with the value; the final `True` proves the round-trip is lossless. The middle line shows the same wall-clock `01:30` resolving to two *different* UTC offsets (`-04:00` vs `-05:00`, shown here as the timedelta from UTC) depending on `fold` — that is the fall-back hour that exists twice. The rule that follows: never do arithmetic in local time across a DST boundary; convert to UTC, do the math, convert back. `zoneinfo` is preferred over the older `pytz`, whose error-prone `localize()` API was a frequent source of off-by-an-hour bugs.
 
 For measuring *durations* (timeouts, latency), use `time.monotonic()` instead of `time.time()`/wall-clock: the monotonic clock never goes backward and is immune to NTP steps, manual clock changes, and DST. Wall-clock time can jump backward, making a naive `end - start` negative.
 
@@ -1025,7 +1025,7 @@ True
 4
 ```
 
-**How to read this output:** The `0.30000000000000004` is not a Python quirk — it is what every IEEE-754 language prints, and it is exactly why `0.1 + 0.2 == 0.3` is `False`. For money this is unacceptable: summing thousands of float cents drifts and your ledger won't balance. `Decimal` constructed from *strings* (not from floats, which would inherit the binary error) gives exact base-10 results. The `2.5 -> 2` but `3.5 -> 4` lines show banker's rounding picking the nearer even digit; over many roundings this cancels out instead of systematically inflating totals the way round-half-up does — which is why it is the standard for financial reporting.
+The `0.30000000000000004` is not a Python quirk — it is what every IEEE-754 language prints, and it is exactly why `0.1 + 0.2 == 0.3` is `False`. For money this is unacceptable: summing thousands of float cents drifts and your ledger won't balance. `Decimal` constructed from *strings* (not from floats, which would inherit the binary error) gives exact base-10 results. The `2.5 -> 2` but `3.5 -> 4` lines show banker's rounding picking the nearer even digit; over many roundings this cancels out instead of systematically inflating totals the way round-half-up does — which is why it is the standard for financial reporting.
 
 The common production pattern: store money as **integer minor units** (cents) in an `INTEGER`/`BIGINT` column, or as SQL `NUMERIC`/`DECIMAL` — never `float`/`double`. Always track the **currency** alongside the amount (a small `Money` value object: `(amount_cents, currency)`), because `100` is meaningless without knowing if it's USD or JPY, and define the rounding policy explicitly rather than letting it happen by accident.
 
@@ -1068,7 +1068,7 @@ b'caf\xc3\xa9'
 True
 ```
 
-**How to read this output:** `café` is 4 code points but 5 bytes — the `é` encodes to the two bytes `\xc3\xa9` in UTF-8, which is why `len(text)` and `len(data)` disagree. This matters anywhere you size or slice text by bytes (database `VARCHAR` limits, network buffers, truncating a tweet): a byte budget is not a character budget. The flag example drives it home — `len(flag) == 2` even though it renders as a single glyph, so naive truncation can split a grapheme and produce mojibake. Decoding only round-trips when you decode with the *same* encoding you encoded with; relying on the platform default (UTF-8 on Linux/macOS, often cp1252 on Windows) is the classic cause of "works on my machine, garbled in prod."
+`café` is 4 code points but 5 bytes — the `é` encodes to the two bytes `\xc3\xa9` in UTF-8, which is why `len(text)` and `len(data)` disagree. This matters anywhere you size or slice text by bytes (database `VARCHAR` limits, network buffers, truncating a tweet): a byte budget is not a character budget. The flag example drives it home — `len(flag) == 2` even though it renders as a single glyph, so naive truncation can split a grapheme and produce mojibake. Decoding only round-trips when you decode with the *same* encoding you encoded with; relying on the platform default (UTF-8 on Linux/macOS, often cp1252 on Windows) is the classic cause of "works on my machine, garbled in prod."
 
 ```python
 import unicodedata
@@ -1112,7 +1112,7 @@ print(json.dumps({"when": "2026-06-05", "price": Decimal("9.99")}, default=encod
 TypeError: Object of type datetime is not JSON serializable
 ```
 
-**How to read this output:** JSON's type system is deliberately tiny (objects, arrays, strings, numbers, booleans, null), so anything richer — `datetime`, `Decimal`, `set`, `bytes` — raises until you supply a `default` encoder. The fix shown serializes `datetime` as an ISO 8601 string and `Decimal` as a string (not a float, to preserve exactness). A related gotcha: JSON numbers are IEEE-754 doubles in JavaScript consumers, so a 64-bit integer ID can lose precision past 2^53 — send large IDs as strings.
+JSON's type system is deliberately tiny (objects, arrays, strings, numbers, booleans, null), so anything richer — `datetime`, `Decimal`, `set`, `bytes` — raises until you supply a `default` encoder. The fix shown serializes `datetime` as an ISO 8601 string and `Decimal` as a string (not a float, to preserve exactness). A related gotcha: JSON numbers are IEEE-754 doubles in JavaScript consumers, so a 64-bit integer ID can lose precision past 2^53 — send large IDs as strings.
 
 `pickle` can serialize almost any Python object, but **it executes arbitrary code on load** — unpickling attacker-controlled data is a remote-code-execution hole, so never unpickle anything you didn't produce yourself, and treat it as an unstable cross-version format unsuitable for long-term storage. For packed binary records (network protocols, file headers) use `struct` with explicit byte order and field widths. For anything crossing a process, service, or language boundary, prefer a schema-driven cross-language format — **Protocol Buffers**, **Avro**, or **MessagePack** — which are compact, versionable, and safe, rather than pickling.
 
@@ -1155,7 +1155,7 @@ large payment -> manual review
 unknown event
 ```
 
-**How to read this output:** Each line shows a different *kind* of pattern doing both a test and an extraction in one step. The login case matched the mapping shape and bound `uid=42` simultaneously — no manual `event["user_id"]` with a `KeyError` risk. The batch case used `[first, *rest]` to split a sequence inside the dict. The payment guard (`if c > 100_00`) fired first because cases are tried top-to-bottom and `50000 > 10000`, so the more specific guarded case wins over the plain one below it — ordering matters. `case _` caught the unrecognized event. This reads dramatically cleaner than a chain of `if event.get("type") == ...` with nested index access.
+Each line shows a different *kind* of pattern doing both a test and an extraction in one step. The login case matched the mapping shape and bound `uid=42` simultaneously — no manual `event["user_id"]` with a `KeyError` risk. The batch case used `[first, *rest]` to split a sequence inside the dict. The payment guard (`if c > 100_00`) fired first because cases are tried top-to-bottom and `50000 > 10000`, so the more specific guarded case wins over the plain one below it — ordering matters. `case _` caught the unrecognized event. This reads dramatically cleaner than a chain of `if event.get("type") == ...` with nested index access.
 
 ```python
 from enum import Enum
@@ -1239,7 +1239,7 @@ Completed: https://jsonplaceholder.typicode.com/posts/1 (292 bytes)
 Completed: https://example.com (1256 bytes)
 ```
 
-**How to read this output:** `executor.map` yields results in the order the URLs were submitted, even if a later URL finishes first — convenient, but you wait on the slowest request before consuming the next result. `as_completed` yields each future the instant it finishes, so the ordering reflects real network latency and varies run to run. The byte counts depend on live responses, so exact numbers differ. In production, prefer `as_completed` when you want to start processing the first available response immediately (e.g. streaming results to a user) and `map` when downstream code needs results aligned with the input list. Because these are I/O-bound HTTP calls, threads (not processes) are the right tool — the GIL is released while waiting on the socket.
+`executor.map` yields results in the order the URLs were submitted, even if a later URL finishes first — convenient, but you wait on the slowest request before consuming the next result. `as_completed` yields each future the instant it finishes, so the ordering reflects real network latency and varies run to run. The byte counts depend on live responses, so exact numbers differ. In production, prefer `as_completed` when you want to start processing the first available response immediately (e.g. streaming results to a user) and `map` when downstream code needs results aligned with the input list. Because these are I/O-bound HTTP calls, threads (not processes) are the right tool — the GIL is released while waiting on the socket.
 
 ```python
 # -- ProcessPoolExecutor: CPU-bound tasks --
@@ -1430,5 +1430,7 @@ The middle of the section was about giving data an honest shape. Type hints plus
 Structural pattern matching gave us a readable way to dispatch over variant data — remembering that a bare name in a `case` captures rather than compares. Finally, `concurrent.futures` unified threads (I/O-bound) and processes (CPU-bound) behind one interface, complementing the async model of section 2.2. With the language patterns in hand, the next question is how to package, version, and ship the code that uses them — the subject of 2.4 Packaging & Tooling.
 
 *Last reviewed: 2026-06-08*
+
+[← 2.2 Async Programming](async-programming.md)
 
 **Next:** [2.4 Packaging & Tooling](packaging-and-tooling.md)

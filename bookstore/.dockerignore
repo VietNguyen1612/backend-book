@@ -1,0 +1,11 @@
+*
+!books/
+!manage.py
+!settings.py
+!wsgi.py
+!requirements.txt
+**/__pycache__
+!test-requirements.txt
+!tests/
+!pytest.ini
+**/__pycache__/

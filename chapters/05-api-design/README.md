@@ -32,6 +32,6 @@ Passwordless, phishing-resistant authentication built on public-key cryptography
 
 ## Homework
 
-Hands-on exercises for this chapter -- see [homework/questions.md](homework/questions.md). Skeleton files (`hw_*.py`) live alongside the questions in the [`homework/`](homework/) folder.
+Hands-on exercises for this chapter -- see [homework/questions.md](homework/questions.md). Skeleton files (`hw_*.py`) live alongside the questions in the homework folder.
 
 [Back to Book Index](../../README.md)

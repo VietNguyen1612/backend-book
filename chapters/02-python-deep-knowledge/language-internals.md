@@ -649,7 +649,7 @@ Object referenced by <weakref at 0x7f...; dead> has been garbage collected!
 Cleanup: closing connection
 ```
 
-**How to read this output:** The first `get_image` is a miss (object built and stored), the second is a hit served straight from the `WeakValueDictionary` -- but the moment the last *strong* reference (`img1`/`img2`) is dropped, the entry vanishes on its own, so the cache can never be the thing that pins a freed image in memory. That is the whole point of a weak cache: it speeds up the hot path without becoming a memory leak. The `on_finalize` callback fires the instant the referent dies (the weakref now reports `dead`), and `weakref.finalize` gives you the same guarantee in a form that *also* runs at interpreter shutdown -- which is why it is the right tool for "close this connection/file no matter how the object goes away," far safer than `__del__`.
+The first `get_image` is a miss (object built and stored), the second is a hit served straight from the `WeakValueDictionary` -- but the moment the last *strong* reference (`img1`/`img2`) is dropped, the entry vanishes on its own, so the cache can never be the thing that pins a freed image in memory. That is the whole point of a weak cache: it speeds up the hot path without becoming a memory leak. The `on_finalize` callback fires the instant the referent dies (the weakref now reports `dead`), and `weakref.finalize` gives you the same guarantee in a form that *also* runs at interpreter shutdown -- which is why it is the right tool for "close this connection/file no matter how the object goes away," far safer than `__del__`.
 
 > **Common pitfall:** `WeakValueDictionary` only works for objects that *can* be weakly referenced. Built-in types like `int`, `str`, `tuple`, and `list` do **not** support weak references, so caching those values directly raises `TypeError: cannot create weak reference`. Wrap them in a small class (or cache a holder object) if you need weak semantics.
 
@@ -849,7 +849,7 @@ Sequential: 1.18s
 Threaded:   1.27s
 ```
 
-**How to read this output:** Two cores, two threads, identical CPU work -- and the threaded version is *slower*, not 2x faster. The GIL lets only one thread execute Python bytecode at a time, so the two threads take turns instead of running in parallel; the extra time is pure overhead from acquiring/releasing the GIL and context-switching. This is the canonical interview answer to "why didn't `threading` speed up my number-crunching?" -- and the canonical production mistake of reaching for threads on a CPU-bound endpoint. For I/O-bound work the picture flips: `urlopen` releases the GIL while blocked on the socket, so other threads run during the wait and you get real concurrency.
+Two cores, two threads, identical CPU work -- and the threaded version is *slower*, not 2x faster. The GIL lets only one thread execute Python bytecode at a time, so the two threads take turns instead of running in parallel; the extra time is pure overhead from acquiring/releasing the GIL and context-switching. This is the canonical interview answer to "why didn't `threading` speed up my number-crunching?" -- and the canonical production mistake of reaching for threads on a CPU-bound endpoint. For I/O-bound work the picture flips: `urlopen` releases the GIL while blocked on the socket, so other threads run during the wait and you get real concurrency.
 
 ```
   GIL and Thread Scheduling
@@ -916,7 +916,7 @@ Multiprocessing: 0.71s
 Threaded I/O: 0.34s
 ```
 
-**How to read this output:** `ProcessPoolExecutor` runs each `cpu_work` call in a *separate OS process*, each with its own interpreter and its own GIL -- so four CPU-bound tasks genuinely run on four cores. The catch (visible if `N` were small) is process startup and the pickling of arguments/results across the process boundary, which is why processes win only when the work per task clearly outweighs that fixed cost. `ThreadPoolExecutor` shines on the I/O side: ten `urlopen` calls overlap their network waits under five worker threads, finishing in roughly the time of the two slowest requests rather than the sum of all ten. The practical rule this output encodes: **processes for CPU, threads for I/O.**
+`ProcessPoolExecutor` runs each `cpu_work` call in a *separate OS process*, each with its own interpreter and its own GIL -- so four CPU-bound tasks genuinely run on four cores. The catch (visible if `N` were small) is process startup and the pickling of arguments/results across the process boundary, which is why processes win only when the work per task clearly outweighs that fixed cost. `ThreadPoolExecutor` shines on the I/O side: ten `urlopen` calls overlap their network waits under five worker threads, finishing in roughly the time of the two slowest requests rather than the sum of all ten. The practical rule this output encodes: **processes for CPU, threads for I/O.**
 
 > **Common pitfall:** Code under a `ProcessPoolExecutor` must live behind an `if __name__ == "__main__":` guard (on Windows and macOS `spawn`), and every argument and return value must be picklable. Passing a lambda, an open file handle, or a database connection into a worker process raises a `PicklingError` or silently re-opens resources you did not expect.
 
@@ -1021,7 +1021,7 @@ Constants:  (None, 2)
 Bytecode:   97007c00640213007c016402130013000100530000000000
 ```
 
-**How to read this output:** A `__code__` object is the compiled, immutable result of your function -- the part the VM actually executes. `co_argcount` and `co_varnames` are how tools like `inspect.signature`, debuggers, and frameworks (pytest fixtures, FastAPI dependency injection) discover what a function expects without ever calling it. Notice `co_consts` contains `2` *and* `None`: the literal `2` is the exponent baked in as a constant, and `None` is the implicit return value Python adds to every function. `co_code` is the raw bytecode `dis` was decoding for you -- the same information, just human-readable. In production this matters because the compiler hoists literals into `co_consts` once instead of rebuilding them each call, which is part of why pulling a constant out of a hot loop is rarely worth it but recomputing an expression inside one can be.
+A `__code__` object is the compiled, immutable result of your function -- the part the VM actually executes. `co_argcount` and `co_varnames` are how tools like `inspect.signature`, debuggers, and frameworks (pytest fixtures, FastAPI dependency injection) discover what a function expects without ever calling it. Notice `co_consts` contains `2` *and* `None`: the literal `2` is the exponent baked in as a constant, and `None` is the implicit return value Python adds to every function. `co_code` is the raw bytecode `dis` was decoding for you -- the same information, just human-readable. In production this matters because the compiler hoists literals into `co_consts` once instead of rebuilding them each call, which is part of why pulling a constant out of a hot loop is rarely worth it but recomputing an expression inside one can be.
 
 ### Frame Objects: The Execution Context
 
@@ -1080,7 +1080,7 @@ Caller locals:    {'x': 10}
   <module> at line 981 in demo.py
 ```
 
-**How to read this output:** Each call pushes a frame, and `f_back` chains them into the stack you see in every traceback. `inner` can read not just its own `f_locals` (`{'y': 20}`) but the *caller's* (`{'x': 10}`) -- this introspection is exactly how logging libraries auto-capture the calling module/line, how `traceback` formats exceptions, and how debuggers show you variables at every level. The bottom of the chain is `<module>`, the top-level frame. The `del frame` in the code is not ceremony: frame objects reference the locals that reference the frame, forming a cycle, so holding onto a frame (or storing it on `self`) is a classic way to leak large objects until the cyclic GC eventually sweeps them.
+Each call pushes a frame, and `f_back` chains them into the stack you see in every traceback. `inner` can read not just its own `f_locals` (`{'y': 20}`) but the *caller's* (`{'x': 10}`) -- this introspection is exactly how logging libraries auto-capture the calling module/line, how `traceback` formats exceptions, and how debuggers show you variables at every level. The bottom of the chain is `<module>`, the top-level frame. The `del frame` in the code is not ceremony: frame objects reference the locals that reference the frame, forming a cycle, so holding onto a frame (or storing it on `self`) is a classic way to leak large objects until the cyclic GC eventually sweeps them.
 
 > **Common pitfall:** `sys._getframe()` and frame walking are CPython implementation details -- they are fast and ubiquitous in logging/debugging code, but they are not guaranteed on PyPy/other implementations and the overhead is real in hot paths. Reach for them for diagnostics, not for routine control flow.
 
@@ -1161,7 +1161,7 @@ The `getsizeof` probes and the growth loop print something like (sizes are for 6
   Length 17: resized 184 -> 248 bytes
 ```
 
-**How to read this output:** The integers `0` and `1` both report `28` bytes (a fixed object header plus one machine word of value), while `2**30` needs `32` -- CPython's `int` is arbitrary-precision, so larger magnitudes simply use more digit-words. The list output is the more important lesson: notice the resizes do **not** happen on every append. The list jumps capacity in chunks (1, then 5, then 9, then 17 ...), over-allocating headroom so that most appends just write into already-reserved space. That over-allocation is *why* `list.append` is amortized O(1) -- the occasional expensive reallocation is spread across many cheap appends. This is also why preallocating with `[None] * n` (or using `array`/NumPy for numeric data) beats repeated `append` when the final size is known: you skip the intermediate copies entirely.
+The integers `0` and `1` both report `28` bytes (a fixed object header plus one machine word of value), while `2**30` needs `32` -- CPython's `int` is arbitrary-precision, so larger magnitudes simply use more digit-words. The list output is the more important lesson: notice the resizes do **not** happen on every append. The list jumps capacity in chunks (1, then 5, then 9, then 17 ...), over-allocating headroom so that most appends just write into already-reserved space. That over-allocation is *why* `list.append` is amortized O(1) -- the occasional expensive reallocation is spread across many cheap appends. This is also why preallocating with `[None] * n` (or using `array`/NumPy for numeric data) beats repeated `append` when the final size is known: you skip the intermediate copies entirely.
 
 > **Key Takeaway:** CPython compiles your code to bytecode, executes it on a stack-based VM, and uses a specialized memory allocator for small objects. Use `dis` to understand what Python is actually doing, and understand that list comprehensions, set lookups, and local variable access are fast because of how bytecode works.
 
@@ -1180,5 +1180,7 @@ Finally, **CPython internals** explained the folklore: list comprehensions win b
 Concurrency surfaced here only as a constraint; the next section takes it up directly, with the event-loop model that dominates modern Python I/O — 2.2 Async Programming.
 
 *Last reviewed: 2026-06-08*
+
+[← 1.6 Practical Implementation Interviews](../01-cs-fundamentals/practical-implementation-interviews.md)
 
 **Next:** [2.2 Async Programming](async-programming.md)

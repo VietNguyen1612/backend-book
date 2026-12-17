@@ -341,7 +341,7 @@ trailing-whitespace......................................................Passed
 detect-private-key.......................................................Passed
 ```
 
-**How to read this output:** Each hook reports `Passed`, `Failed`, or `Skipped`. A single `Failed` hook aborts the whole run with a non-zero exit, which is what blocks the `git commit`. Note that hooks like `ruff --fix` and `trailing-whitespace` *modify your files* when they fail -- you then `git add` the fixes and re-commit. This is the production value of pre-commit: bad code never reaches the shared branch, so reviewers spend time on logic rather than on formatting nits.
+Each hook reports `Passed`, `Failed`, or `Skipped`. A single `Failed` hook aborts the whole run with a non-zero exit, which is what blocks the `git commit`. Note that hooks like `ruff --fix` and `trailing-whitespace` *modify your files* when they fail -- you then `git add` the fixes and re-commit. This is the production value of pre-commit: bad code never reaches the shared branch, so reviewers spend time on logic rather than on formatting nits.
 
 ### pytest: Testing Framework
 
@@ -452,7 +452,7 @@ TOTAL                        86      5    94%
 ========================= 14 passed in 0.42s =========================
 ```
 
-**How to read this output:** `Stmts` is executable statements, `Miss` is how many were never run by any test, and `Missing` lists the exact line numbers -- so `api.py` lines 31-34 and 67 are untested. The `Missing` column is the actionable part: it tells you *which branches* to write tests for, far more useful than a single percentage. A common interview point: high coverage proves lines were *executed*, not that behavior was *asserted* -- you can hit 100% with tests that assert nothing, so treat coverage as a floor, not a quality guarantee.
+`Stmts` is executable statements, `Miss` is how many were never run by any test, and `Missing` lists the exact line numbers -- so `api.py` lines 31-34 and 67 are untested. The `Missing` column is the actionable part: it tells you *which branches* to write tests for, far more useful than a single percentage. A common interview point: high coverage proves lines were *executed*, not that behavior was *asserted* -- you can hit 100% with tests that assert nothing, so treat coverage as a floor, not a quality guarantee.
 
 > **Key Takeaway:** Use `ruff` for linting and formatting (replaces multiple tools), `pre-commit` to enforce quality on every commit, and `pytest` with fixtures, parametrize, and coverage for thorough testing. Automate everything -- quality checks that require manual effort do not get done consistently.
 
@@ -543,7 +543,7 @@ Running the `profile_section` context manager prints something like (exact times
         1    0.047    0.047    0.047    0.047 <stdin>:2(<listcomp>)
 ```
 
-**How to read this output:** `tottime` is time spent *inside* a function excluding sub-calls; `cumtime` includes everything it calls. You sort by `cumulative` to find which top-level call dominates, then by `tottime` to find where the CPU is actually burned. In a real service, this is how you isolate "the request handler is slow" down to "the JSON serialization inside it is slow" -- the `cumtime`/`tottime` split is the whole point. The context-manager pattern matters in practice because it lets you profile one suspicious block of a long-running process without restarting it under `-m cProfile`.
+`tottime` is time spent *inside* a function excluding sub-calls; `cumtime` includes everything it calls. You sort by `cumulative` to find which top-level call dominates, then by `tottime` to find where the CPU is actually burned. In a real service, this is how you isolate "the request handler is slow" down to "the JSON serialization inside it is slow" -- the `cumtime`/`tottime` split is the whole point. The context-manager pattern matters in practice because it lets you profile one suspicious block of a long-running process without restarting it under `-m cProfile`.
 
 > **Common pitfall:** `cProfile` adds per-call overhead (it instruments every function call), so absolute times are inflated and call-heavy code looks disproportionately worse. Use it for *relative* comparison to find hot spots, not for reporting real-world latency -- for that, use a sampling profiler like `py-spy`.
 
@@ -794,7 +794,7 @@ Traceback (most recent call last):
 ValueError: negative amount
 ```
 
-**How to read this output:** Every line carries a timestamp, level, and logger *name* — the name is `myapp.billing` because `getLogger(__name__)` inherits the module path, which lets you later raise just that subsystem to DEBUG without touching the rest of the app. The `logger.exception(...)` call produced both the message *and* the full traceback at ERROR level; this is the correct way to log a caught exception (calling it outside an `except` block logs "NoneType: None"). The `%s` placeholders use lazy formatting: if the level were above INFO, the interpolation would be skipped entirely — measurably cheaper than an f-string that always builds the string even when the log is discarded.
+Every line carries a timestamp, level, and logger *name* — the name is `myapp.billing` because `getLogger(__name__)` inherits the module path, which lets you later raise just that subsystem to DEBUG without touching the rest of the app. The `logger.exception(...)` call produced both the message *and* the full traceback at ERROR level; this is the correct way to log a caught exception (calling it outside an `except` block logs "NoneType: None"). The `%s` placeholders use lazy formatting: if the level were above INFO, the interpolation would be skipped entirely — measurably cheaper than an f-string that always builds the string even when the log is discarded.
 
 The big rules: configure logging exactly once at startup (libraries should *only* `getLogger`, never configure); for production, emit **structured** logs (a JSON formatter or `structlog`) and attach request context (`request_id`, `user_id`) via `contextvars` so it follows the request across `await` points and threads; and **never log secrets or PII** (tokens, passwords, card numbers) — logs are widely readable and long-lived.
 
@@ -839,7 +839,7 @@ True .toml myapp
 a1b2c3d
 ```
 
-**How to read this output:** `pathlib` turns path manipulation into typed object operations — `config.suffix` (`.toml`) and `config.parent.name` (`myapp`) replace brittle string splitting and work identically across OSes (the `/` operator emits the right separator). The `subprocess.run` line returned the short commit hash because `check=True` would have raised on failure and `capture_output=True, text=True` handed back decoded stdout; passing the command as a *list* with the default `shell=False` is what makes it injection-proof — there is no shell to interpret metacharacters in user input. The atomic-write helper exists because a plain `open(path, "w")` truncates the file *first*, so a crash mid-write leaves a corrupted file; writing to a temp file and `os.replace`-ing it means any reader sees either the complete old file or the complete new one, never a partial one.
+`pathlib` turns path manipulation into typed object operations — `config.suffix` (`.toml`) and `config.parent.name` (`myapp`) replace brittle string splitting and work identically across OSes (the `/` operator emits the right separator). The `subprocess.run` line returned the short commit hash because `check=True` would have raised on failure and `capture_output=True, text=True` handed back decoded stdout; passing the command as a *list* with the default `shell=False` is what makes it injection-proof — there is no shell to interpret metacharacters in user input. The atomic-write helper exists because a plain `open(path, "w")` truncates the file *first*, so a crash mid-write leaves a corrupted file; writing to a temp file and `os.replace`-ing it means any reader sees either the complete old file or the complete new one, never a partial one.
 
 For configuration and CLIs: `argparse` (stdlib) handles command-line parsing (or `click`/`typer` for richer interfaces); `tomllib` (stdlib, 3.11+) reads TOML config (read-only), and `configparser` reads INI-style files. Use `os`/`shutil` for environment variables and high-level file operations (`shutil.copy`, `shutil.rmtree`), and `tempfile` for scratch files that clean themselves up.
 
@@ -860,5 +860,7 @@ Finally, the standard library carries production services daily: configured `log
 This closes Chapter 2. We now know the language deeply — its data model, concurrency, patterns, and tooling. Chapter 3 changes altitude: instead of asking how Python works, we ask how to structure the systems we build with it, beginning with 3.1 Design Principles.
 
 *Last reviewed: 2026-06-08*
+
+[← 2.3 Advanced Patterns](advanced-patterns.md)
 
 **Next:** [3.1 Design Principles](../03-software-architecture/design-principles.md)

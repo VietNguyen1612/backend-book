@@ -32,4 +32,6 @@ A historical correction needs its own availability timestamp. Replacing old reco
 
 *Last reviewed: 2026-12-17*
 
+[← 13.6 Apache Arrow & Parquet](apache-arrow-parquet.md)
+
 **Next:** [13.8 Streaming Statistics](streaming-statistics.md)

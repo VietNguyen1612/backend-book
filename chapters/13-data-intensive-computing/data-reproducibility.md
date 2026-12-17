@@ -38,4 +38,6 @@ A fixed seed alone cannot preserve a simulation if scheduling changes which work
 
 *Last reviewed: 2026-12-17*
 
+[← 13.9 Parallel Data Processing](parallel-data-processing.md)
+
 **Next:** [Chapter 13 Homework](homework/questions.md)

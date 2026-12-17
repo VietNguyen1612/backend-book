@@ -72,6 +72,9 @@ jobs:
       - name: Compile instructional Python blocks
         run: python scripts/check_examples.py
 
+      - name: Run the implementation interview answers
+        run: python scripts/check_interviews.py
+
   bookstore:
     runs-on: ubuntu-latest
     steps:

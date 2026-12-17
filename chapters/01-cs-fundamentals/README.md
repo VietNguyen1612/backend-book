@@ -34,7 +34,7 @@ Work through 18 problems from two pointers and sliding windows to graph traversa
 
 ### [1.6 Practical Implementation Interviews](practical-implementation-interviews.md)
 
-Practice 11 timed implementation exercises across caching, rate limiting, concurrency, scheduling and streaming statistics. Each prompt includes a difficulty rating and a concrete test. A worked TTL cache example explores renewal races and cleanup costs.
+Practice 11 timed implementation exercises across caching, rate limiting, concurrency, scheduling and streaming statistics. Each prompt links to a complete worked answer with a step-by-step explanation, a runnable Python example, assertions and a discussion of time and space costs.
 
 ---
 

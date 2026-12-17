@@ -8,7 +8,7 @@
 
 ## How This Book Is Organized
 
-The twelve chapters are grouped into five parts, ordered so that each part stands on the ones before it. Read front to back if you can -- every section ends with a **Next** link that follows this order, and each opens with a summary of what it assumes. Or jump in anywhere: the part introductions below tell you where you are landing.
+The twelve core chapters are grouped into five parts, ordered so that each part stands on the ones before it. An optional thirteenth chapter applies these ideas to numerical computing and financial data. Read front to back if you can -- every section ends with a **Next** link that follows this order, and each opens with a summary of what it assumes. Or jump in anywhere: the part introductions below tell you where you are landing.
 
 ---
 
@@ -26,6 +26,8 @@ The bedrock of everything else. Data structures (arrays, hash tables, trees, gra
 | 1.2 Algorithms & Complexity | [algorithms-and-complexity.md](chapters/01-cs-fundamentals/algorithms-and-complexity.md) |
 | 1.3 Operating Systems | [operating-systems.md](chapters/01-cs-fundamentals/operating-systems.md) |
 | 1.4 Networking | [networking.md](chapters/01-cs-fundamentals/networking.md) |
+| 1.5 Algorithmic Problem-Solving Patterns | [algorithmic-problem-solving-patterns.md](chapters/01-cs-fundamentals/algorithmic-problem-solving-patterns.md) |
+| 1.6 Practical Implementation Interviews | [practical-implementation-interviews.md](chapters/01-cs-fundamentals/practical-implementation-interviews.md) |
 
 ---
 
@@ -176,6 +178,27 @@ The multiplier skills. Technical writing (RFCs, runbooks, ADRs), stakeholder com
 
 ---
 
+## Optional Extension
+
+### [13. Data-Intensive Computing](chapters/13-data-intensive-computing/README.md)
+
+Follow a price feed from raw observations to a reproducible report. This optional extension is designed for numerical computing and financial data interviews, including preparation for a quantitative firm such as WorldQuant.
+
+| Section | Deep Dive |
+|---|---|
+| 13.1 Floating-Point Arithmetic | [floating-point-arithmetic.md](chapters/13-data-intensive-computing/floating-point-arithmetic.md) |
+| 13.2 Numerical Stability | [numerical-stability.md](chapters/13-data-intensive-computing/numerical-stability.md) |
+| 13.3 NumPy Memory Layout | [numpy-memory-layout.md](chapters/13-data-intensive-computing/numpy-memory-layout.md) |
+| 13.4 Vectorization | [vectorization.md](chapters/13-data-intensive-computing/vectorization.md) |
+| 13.5 Pandas & Polars Internals | [pandas-polars-internals.md](chapters/13-data-intensive-computing/pandas-polars-internals.md) |
+| 13.6 Apache Arrow & Parquet | [apache-arrow-parquet.md](chapters/13-data-intensive-computing/apache-arrow-parquet.md) |
+| 13.7 Time-Series Processing | [time-series-processing.md](chapters/13-data-intensive-computing/time-series-processing.md) |
+| 13.8 Streaming Statistics | [streaming-statistics.md](chapters/13-data-intensive-computing/streaming-statistics.md) |
+| 13.9 Parallel Data Processing | [parallel-data-processing.md](chapters/13-data-intensive-computing/parallel-data-processing.md) |
+| 13.10 Data Reproducibility | [data-reproducibility.md](chapters/13-data-intensive-computing/data-reproducibility.md) |
+
+---
+
 ## Homework
 
 Each chapter ships with hands-on exercises and skeleton files (`hw_*.py`) to implement. Pick a chapter and start building.
@@ -194,6 +217,7 @@ Each chapter ships with hands-on exercises and skeleton files (`hw_*.py`) to imp
 | 10. Senior / Architect Mindset | [questions.md](chapters/10-senior-architect-mindset/homework/questions.md) |
 | 11. Django & Web Frameworks | [questions.md](chapters/11-django-web-frameworks/homework/questions.md) |
 | 12. Soft Skills & Career | [questions.md](chapters/12-soft-skills-career/homework/questions.md) |
+| 13. Data-Intensive Computing | [questions.md](chapters/13-data-intensive-computing/homework/questions.md) |
 
 ---
 

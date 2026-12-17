@@ -2,6 +2,8 @@
 
 [Back to Chapter](../README.md) | [Back to Book Index](../../../README.md)
 
+For timed exercises, see [Practical Implementation Interviews](../practical-implementation-interviews.md).
+
 ## Data Structures: LRU Cache
 
 Implement an LRU Cache from scratch using a Hash Map and Doubly Linked List.

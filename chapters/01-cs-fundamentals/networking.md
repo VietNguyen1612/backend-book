@@ -786,8 +786,8 @@ This section followed a request from the wire up. The layered model is the organ
 
 In real deployments you live behind intermediaries: a reverse proxy fronts your servers (TLS termination, load balancing), an API gateway adds application-aware concerns like auth and rate limiting, and the standing rule is to trust `X-Forwarded-For` only from proxies you operate. Two pillars support all of it. DNS turns names into addresses through a cached hierarchy governed by TTLs — lower them well before any migration, and use health-checked records for failover. TLS secures the channel: TLS 1.3 in one round trip, certificates verified through a chain of trust (a missing intermediate is the classic "verify failed"), and mTLS for service-to-service identity. When something breaks anyway, the debugging toolkit maps to the layers: `curl -w` for HTTP timing, `ss` for socket state, `dig` for DNS, `tcpdump` and `mtr` below that — and MTU black holes for the cases where small requests work and large ones silently hang.
 
-This closes Chapter 1. With the fundamentals of how machines compute, store, schedule, and communicate in place, we turn from the platform to the language: Chapter 2 begins with **2.1 Language Internals**, opening up what actually happens inside the Python interpreter when your code runs.
+The next section uses the algorithms from earlier in this chapter to solve interview problems, including how to track peak latency as requests enter and leave a window.
 
-*Last reviewed: 2026-06-08*
+*Last reviewed: 2026-12-17*
 
-**Next:** [2.1 Language Internals](../02-python-deep-knowledge/language-internals.md)
+**Next:** [1.5 Algorithmic Problem-Solving Patterns](algorithmic-problem-solving-patterns.md)

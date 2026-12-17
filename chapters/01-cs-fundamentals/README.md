@@ -28,6 +28,14 @@ The protocols and tools that connect distributed systems. Covers TCP/IP (three-w
 
 **Key topics:** TCP performance tuning (NODELAY, TIME_WAIT, keep-alive), HTTP/2 and HTTP/3 advantages, cache-control headers, DNS migration strategies, TLS 1.3 and mTLS for microservices, essential network debugging tools.
 
+### [1.5 Algorithmic Problem-Solving Patterns](algorithmic-problem-solving-patterns.md)
+
+Work through 18 problems from two pointers and sliding windows to graph traversal, dynamic programming, streaming and randomized algorithms. Each example derives an optimization from a brute-force solution, explains why it works and includes runnable Python, complexity bounds, edge cases and interview follow-ups.
+
+### [1.6 Practical Implementation Interviews](practical-implementation-interviews.md)
+
+Practice 12 timed implementation exercises across caching, rate limiting, concurrency, scheduling, streaming statistics and React virtualization. Each prompt includes a difficulty rating and a concrete test. A worked TTL cache example explores renewal races and cleanup costs.
+
 ---
 
 ## Homework
